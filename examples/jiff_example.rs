@@ -3,7 +3,7 @@
 //! This example shows how to parse various time expressions and work with them
 //! using the jiff backend.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use temps::jiff::*;
 
 fn main() {
@@ -212,7 +212,7 @@ fn main() {
     println!("\n10. Practical Example - Task Scheduling:");
     println!("----------------------------------------");
 
-    let now = Zoned::now();
+    let now = ZonedDateTime::now();
     println!("  Current time: {now}");
 
     let schedule = vec![

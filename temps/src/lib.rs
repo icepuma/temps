@@ -118,7 +118,7 @@ pub mod chrono {
 ///
 /// This module is available when the `jiff` feature is enabled.
 /// It provides jiff-specific types and functions for parsing time expressions
-/// into `jiff::Zoned` values.
+/// into `jiff::ZonedDateTime` values.
 ///
 /// This module re-exports all necessary types for using temps with jiff.
 #[cfg(feature = "jiff")]
@@ -129,6 +129,6 @@ pub mod jiff {
     pub use temps_core::*;
     /// The jiff-based time parser implementation
     pub use temps_jiff::JiffProvider;
-    /// Convenience function to parse directly to `Zoned`
+    /// Convenience function to parse directly to `ZonedDateTime`
     pub use temps_jiff::parse_to_zoned;
 }
