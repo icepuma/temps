@@ -20,7 +20,9 @@ name = "temps-jiff"
 name = "temps"
 
 # Unpublished (`publish = false`): it only hosts the README doctests. `release = false` keeps
-# release-plz from bumping its version, writing a changelog, tagging or releasing it.
+# release-plz from bumping its version, writing a changelog, tagging or releasing it, but
+# release-plz still refuses to run unless `publish = false` matches Cargo.toml here too.
 [[package]]
 name = "temps-readme-check"
 release = false
+publish = false

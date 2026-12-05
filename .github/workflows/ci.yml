@@ -28,8 +28,9 @@ jobs:
       - run: cargo test --doc --locked --workspace --all-features
       - run: cargo run --locked --example chrono_example --features chrono
       - run: cargo run --locked --example jiff_example --features jiff
-      # Not part of `just check`: broken intra-doc links and a tarball that cannot build
-      # (a path-only dev-dependency, say) only show up here.
+      # Not part of `just check`: broken intra-doc links and a tarball whose library cannot
+      # build only show up here. (Verification builds only the library, so a path-only
+      # dev-dependency still slips through.)
       - run: cargo doc --locked --no-deps --workspace --all-features
         env:
           RUSTDOCFLAGS: -D warnings
