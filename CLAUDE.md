@@ -9,9 +9,9 @@ crates and one unpublished check crate:
 - `temps-core` - Lexer, grammar and language-independent types. Depends only on `chumsky` (parsing), `ariadne` (diagnostics) and `thiserror`
 - `temps-chrono` - Chrono integration for time operations
 - `temps-jiff` - Jiff integration for time operations
-- `temps-testhelpers` - Shared mocks/helpers, used only as a dev-dependency
+- `temps-testhelpers` - Shared chrono test helpers, used only as a dev-dependency (published, so temps-chrono's tarball tests build)
 - `temps` - Main crate that re-exports functionality from the sub-crates
-- `readme-check/` (package `temps-readme-check`, `publish = false`, `release = false` in
+- `readme-check/` (package `temps-readme-check`, `publish = false`; `release = false` and `publish = false` in
   `release-plz.toml`) - compiles and runs the root `README.md`'s Rust blocks as doctests under
   `just doc-test`. Its only dependency is `temps` with both features, which is what a user
   following the README has, so a snippet that imports anything else (such as `temps_core`) fails.
