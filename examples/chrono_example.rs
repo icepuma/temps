@@ -136,10 +136,14 @@ fn main() {
     println!("\n6. Standard Date Formats:");
     println!("-------------------------");
 
-    let date_examples = vec!["25/12/2024", "12/25/2024", "31.12.2024"];
+    let date_examples = [
+        ("25/12/2024", Language::English),
+        ("31-12-2024", Language::English),
+        ("31.12.2024", Language::German),
+    ];
 
-    for expr in date_examples {
-        match parse_to_datetime(expr, Language::English) {
+    for (expr, language) in date_examples {
+        match parse_to_datetime(expr, language) {
             Ok(dt) => {
                 println!("  '{}' => {}", expr, dt.format("%Y-%m-%d"));
             }

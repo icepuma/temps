@@ -421,7 +421,7 @@ impl TimeParser for JiffProvider {
                                 })
                         }
                         None => {
-                            // No timezone specified, treat as system timezone
+                            // No timezone specified: the pinned zone, else the system one
                             datetime.to_zoned_datetime(self.zone()).map_err(|e| {
                                 TempsError::backend_error(
                                     format!("{ERR_TIMEZONE_CONVERSION}: {e}"),

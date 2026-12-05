@@ -631,8 +631,7 @@ impl TimeParser for ChronoProvider {
 /// - The result is outside the range chrono can represent, whatever produced
 ///   it: a relative amount of any unit, a day reference or a time of day
 ///   ([`TempsError::ArithmeticOverflow`])
-/// - Date arithmetic has no single result, such as a month or year offset
-///   that lands on a local time a daylight-saving transition skips or repeats
+/// - Date arithmetic has no single result, such as a negative relative amount
 ///   ([`TempsError::DateCalculationError`])
 /// - The resulting local time cannot be resolved to an instant
 ///   ([`TempsError::AmbiguousTime`])

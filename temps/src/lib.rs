@@ -20,9 +20,9 @@
 //!
 //! ```toml
 //! [dependencies]
-//! temps = { version = "5", features = ["chrono"] }
+//! temps = { version = "6", features = ["chrono"] }
 //! # or
-//! temps = { version = "5", features = ["jiff"] }
+//! temps = { version = "6", features = ["jiff"] }
 //! ```
 //!
 //! ## Examples

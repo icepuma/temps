@@ -28,13 +28,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Features
 
-- 🌍 Multiple languages (English, German)
+- 🌍 Multiple languages (English, German); the examples below are English unless marked
 - 📅 Relative times (`in 2 hours`, `3 days ago`)
 - 📆 Day references (`today`, `yesterday`, `tomorrow`)
 - 📅 Weekdays (`monday`, `next friday`, `last wed`)
 - 🕐 Time parsing (`3:30 pm`, `14:45`, `9:00 am`)
 - 📅 Combined expressions (`tomorrow at 3:30 pm`, `next monday at 9:00`)
-- 📆 Date formats (`15/03/2024`, `31-12-2025`, `15.03.2024`)
+- 📆 Date formats (`15/03/2024`, `31-12-2025`; German `15.03.2024`)
 - 🕐 ISO 8601 dates (`2024-12-25T15:30:00Z`)
 - 🔧 Works with `chrono` and `jiff`
 
