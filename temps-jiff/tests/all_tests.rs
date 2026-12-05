@@ -1087,8 +1087,9 @@ fn weekday_references_stay_on_calendar_days_across_a_transition() {
 
 // ===== Times and day-at-time =====
 
+/// A bare time is its next occurrence: today if not yet passed, else tomorrow.
 #[test]
-fn times_resolve_on_the_pinned_day() {
+fn times_resolve_to_their_next_occurrence() {
     let provider = JiffProvider::at(utc(2024, 3, 15, 10, 30));
 
     let cases = [
@@ -1102,7 +1103,12 @@ fn times_resolve_on_the_pinned_day() {
 
     for (input, hour, minute) in cases {
         let resolved = resolve(&provider, input, Language::English);
-        assert_eq!(resolved.date().to_string(), "2024-03-15");
+        let day = if (hour, minute) >= (10, 30) {
+            "2024-03-15"
+        } else {
+            "2024-03-16"
+        };
+        assert_eq!(resolved.date().to_string(), day, "{input:?}");
         assert_eq!(resolved.hour(), hour, "wrong hour for {input:?}");
         assert_eq!(resolved.minute(), minute, "wrong minute for {input:?}");
     }
