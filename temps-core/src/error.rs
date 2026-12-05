@@ -688,9 +688,10 @@ impl Excerpt {
 /// sequence can set a window title or clear the screen), a bidi embedding,
 /// override, isolate or mark (U+202A..=U+202E, U+2066..=U+2069, U+061C,
 /// U+200E, U+200F), which can make a logged message read differently from what
-/// it contains, or an invisible format character (zero-width space and
-/// joiners, word joiner, BOM, soft hyphen), which would leave the caret under
-/// nothing visible. Tab and the line
+/// it contains, or an invisible character (zero-width space and joiners,
+/// word joiner, BOM, soft hyphen, variation selectors, tag characters, Hangul
+/// fillers, interlinear annotation marks), which would hide text or leave the
+/// caret under nothing visible. Tab and the line
 /// terminators are kept: ariadne lays lines out by them.
 fn visible(c: char) -> char {
     let unsafe_control = c.is_control() && c != '\t' && !LINE_TERMINATORS.contains(&c);
@@ -701,9 +702,19 @@ fn visible(c: char) -> char {
             | '\u{061C}'
             | '\u{00AD}'
             | '\u{180E}'
+            | '\u{034F}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
             | '\u{200B}'..='\u{200F}'
-            | '\u{2060}'..='\u{2064}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
             | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
     );
     if unsafe_control || bidi {
         '\u{FFFD}'
@@ -734,7 +745,10 @@ fn format_rich(err: &chumsky::error::Rich<'_, crate::lexer::Token<'_>>) -> (Stri
             // which reads badly inside backticks.
             let found = match err.found() {
                 Some(Token::Space) => "whitespace".to_string(),
-                Some(Token::Word(text) | Token::Number(text)) => format!("`{}`", shorten(text)),
+                Some(Token::Word(text) | Token::Number(text)) => {
+                    let shown: String = shorten(text).chars().map(visible).collect();
+                    format!("`{shown}`")
+                }
                 Some(Token::Punct(c)) => format!("`{}`", visible(*c)),
                 None => "end of input".to_string(),
             };
