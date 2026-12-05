@@ -907,6 +907,11 @@ fn apia_suite() {
 }
 
 #[test]
+fn santiago_suite() {
+    run_zone_suite("America/Santiago", "zone_pinned::santiago");
+}
+
+#[test]
 fn tokyo_suite() {
     run_zone_suite("Asia/Tokyo", "zone_pinned::tokyo");
 }
@@ -1052,20 +1057,12 @@ mod zone_pinned {
     }
 
     /// A month or year offset that lands on a wall-clock time the target date
-    /// skips (spring forward) or repeats (fall back) is a
-    /// `DateCalculationError`. chrono's month arithmetic answers `None` for
-    /// such a time just as it does for a result past the end of its range, and
-    /// only the latter is an overflow.
-    ///
-    /// This pins current behaviour, not the desired one. It is the still-open
-    /// round-1 bug-hunt finding #1: month and year arithmetic does not go
-    /// through `resolve_local`, so it does not shift a gap forward or pick the
-    /// earlier instant of a fold the way every other expression does, and the
-    /// jiff backend resolves these same inputs. When that is fixed, this test
-    /// should expect those instants instead.
+    /// skips (spring forward) or repeats (fall back) resolves like every other
+    /// local time, and like the jiff backend: a gap shifts forward by its
+    /// width, a fold takes the earlier instant.
     #[test]
     #[ignore = "requires TZ=America/New_York; run via us_eastern_suite"]
-    fn us_eastern_month_and_year_offsets_into_a_gap_or_fold_are_a_date_calculation_error() {
+    fn us_eastern_month_and_year_offsets_into_a_gap_or_fold_resolve_like_jiff() {
         let gap = civil(2024, 3, 10, 2, 30);
         let fold = civil(2024, 11, 3, 1, 30);
         assert!(instants_at_local(gap).is_empty(), "{gap} should be skipped");
@@ -1082,23 +1079,44 @@ mod zone_pinned {
             ("2024-12-03T01:30:00", "1 month ago", Language::English),
             ("2025-11-03T01:30:00", "vor einem Jahr", Language::German),
         ];
+        // 02:30 skipped -> 03:30 EDT; 01:30 repeated -> the EDT reading.
+        let after_gap = "2024-03-10T07:30:00Z";
+        let fold_first = "2024-11-03T05:30:00Z";
         let cases = into_gap
-            .map(|case| (case, gap))
+            .map(|case| (case, gap, after_gap))
             .into_iter()
-            .chain(into_fold.map(|case| (case, fold)));
+            .chain(into_fold.map(|case| (case, fold, fold_first)));
 
-        for ((from, input, language), target) in cases {
+        for ((from, input, language), target, expected) in cases {
             let from: NaiveDateTime = from.parse().expect("valid civil datetime");
             let provider = ChronoProvider::at(local_instant(from));
             let case = format!("{input:?} from {from}, landing on {target}");
-            match try_resolve(&provider, input, language) {
-                Err(TempsError::DateCalculationError { message, context }) => {
-                    assert_eq!(message, errors::ERR_DATE_CALC_INVALID, "{case}");
-                    assert_eq!(context, None, "{case}");
-                }
-                other => panic!("expected a date calculation error for {case}, got {other:?}"),
-            }
+            let resolved =
+                try_resolve(&provider, input, language).unwrap_or_else(|e| panic!("{case}: {e:?}"));
+            assert_eq!(
+                resolved.with_timezone(&Utc),
+                expected.parse::<DateTime<Utc>>().unwrap(),
+                "{case}"
+            );
         }
+    }
+
+    /// The wall time that ends a fold (02:00 on a fall-back night) happens
+    /// once, under the new offset. chrono also offers a candidate under the
+    /// old offset, an hour earlier, which the zone never shows.
+    #[test]
+    #[ignore = "requires TZ=America/New_York; run via us_eastern_suite"]
+    fn us_eastern_the_end_of_a_fold_is_not_read_under_the_old_offset() {
+        let expected = "2024-11-03T07:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        let provider = ChronoProvider::at(instant_at_utc(2024, 11, 3, 5, 0));
+        for input in ["02:00", "2024-11-03T02:00:00"] {
+            let resolved = resolve(&provider, input, Language::English);
+            assert_eq!(resolved.with_timezone(&Utc), expected, "{input:?}");
+        }
+        // 2024-11-02 02:00 EDT + 1 day
+        let provider = ChronoProvider::at(instant_at_utc(2024, 11, 2, 6, 0));
+        let resolved = resolve(&provider, "in 1 day", Language::English);
+        assert_eq!(resolved.with_timezone(&Utc), expected);
     }
 
     /// West of UTC, chrono's last date ends in UTC before it ends on the wall
@@ -1611,5 +1629,33 @@ mod zone_pinned {
         let result = resolve(&provider, "later today", Language::English);
         assert_eq!(result.naive_local(), NaiveDateTime::MAX);
         assert!(result > base);
+    }
+
+    // --- America/Santiago: fall back at midnight, 2024-04-07 00:00 -03 -> 2024-04-06 23:00 -04 ---
+
+    /// Midnight that ends the fold happens once, at 00:00 -04:00. chrono also
+    /// offers 00:00 -03:00, which is still 23:00 on April 6 locally.
+    #[test]
+    #[ignore = "requires TZ=America/Santiago; run via santiago_suite"]
+    fn santiago_midnight_after_a_midnight_fold_is_the_real_one() {
+        let midnight = "2024-04-07T04:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        let provider = ChronoProvider::at(instant_at_utc(2024, 4, 6, 4, 0));
+        for (input, language) in [
+            ("tomorrow", Language::English),
+            ("next sunday", Language::English),
+            ("07/04/2024", Language::English),
+            ("morgen", Language::German),
+        ] {
+            let resolved = resolve(&provider, input, language);
+            assert_eq!(resolved.with_timezone(&Utc), midnight, "{input:?}");
+        }
+
+        // 23:30 -04:00, the second pass through the last hour of April 6.
+        let provider = ChronoProvider::at(instant_at_utc(2024, 4, 7, 3, 30));
+        let resolved = resolve(&provider, "later today", Language::English);
+        assert_eq!(
+            resolved.with_timezone(&Utc),
+            midnight - TimeDelta::nanoseconds(1)
+        );
     }
 }

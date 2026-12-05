@@ -32,11 +32,16 @@
 //!
 //! ## Month and Year Arithmetic
 //!
-//! This implementation uses chrono's `checked_add_months` and `checked_sub_months`
-//! for proper month/year arithmetic. This handles edge cases correctly:
+//! Month and year offsets move the local wall-clock reading with chrono's
+//! `checked_add_months` / `checked_sub_months`, which clamp to the end of a
+//! shorter month:
 //!
 //! - January 31 + 1 month = February 29 (leap year) or February 28 (non-leap year)
 //! - February 29, 2024 + 1 year = February 28, 2025
+//!
+//! The shifted wall time is then resolved like any other local time, as the
+//! jiff backend does: a time skipped by a daylight-saving gap moves forward by
+//! the gap's width, and a repeated time takes the earlier instant.
 //!
 //! ## Error Handling
 //!
@@ -52,8 +57,7 @@
 //!   reading is out of range reports it for every expression that reads the
 //!   pin, even where the result itself would be in range.
 //! - `DateCalculationError`: Date arithmetic that has no single result, such
-//!   as a month or year offset that lands on a local time skipped or repeated
-//!   by a daylight-saving transition, or a negative relative amount
+//!   as a negative relative amount
 //! - `AmbiguousTime`: Local times that cannot be resolved to an instant
 //! - `InvalidDate`/`InvalidTime`: Components that are out of valid ranges
 //!
@@ -154,7 +158,11 @@ fn last_local_instant() -> Result<DateTime<Local>> {
 ///   same forward shift jiff performs.
 /// * An **`Ambiguous`** local time (a DST fall-back fold) maps to two instants.
 ///   chrono's `LocalResult::Ambiguous` is not ordered by instant — `.earliest()`
-///   can hand back the *later* one — so choose explicitly by comparison.
+///   can hand back the *later* one — so choose explicitly by comparison. It
+///   also reports the wall time that *ends* a fold (`02:00` in
+///   `America/New_York` on a fall-back night) as ambiguous, with a second
+///   candidate under the old offset that the zone never shows; candidates
+///   whose instant does not read back as the same wall time are dropped.
 /// * **`None`** is the ordinary report for a nonexistent local time (a
 ///   spring-forward gap). jiff shifts such a time forward by the gap's own
 ///   width; interpreting the civil time with the offset in force *before* the
@@ -176,35 +184,47 @@ fn resolve_local(naive: NaiveDateTime) -> Result<DateTime<Local>> {
     let resolved = match naive.and_local_timezone(Local) {
         LocalResult::Single(dt) => Utc.from_utc_datetime(&dt.naive_utc()).with_timezone(&Local),
         LocalResult::Ambiguous(a, b) => {
-            if a <= b {
-                a
-            } else {
-                b
+            // chrono reports the wall time at the very end of a fold as
+            // ambiguous too, with a bogus second candidate that keeps the old
+            // offset. Keep only candidates whose instant really reads as
+            // `naive` in this zone.
+            let real = |dt: &DateTime<Local>| {
+                Local.offset_from_utc_datetime(&dt.naive_utc()) == *dt.offset()
+            };
+            match (real(&a), real(&b)) {
+                (true, true) => a.min(b),
+                (true, false) => a,
+                (false, true) => b,
+                (false, false) => resolve_gap(naive)?,
             }
         }
-        LocalResult::None => {
-            let mut pre_gap_offset = None;
-            for days in 1..=3 {
-                // Looking back past the first date chrono can name means the
-                // time is at the start of its range, not in a gap.
-                let probe = naive
-                    .checked_sub_days(Days::new(days))
-                    .ok_or_else(result_out_of_range)?;
-                if let Some(dt) = probe.and_local_timezone(Local).earliest() {
-                    pre_gap_offset = Some(*dt.offset());
-                    break;
-                }
-            }
-            let pre_gap_offset =
-                pre_gap_offset.ok_or_else(|| TempsError::ambiguous_time(ERR_AMBIGUOUS_TIME))?;
-            // With the offset known, only the end of the range can stop this.
-            let utc = naive
-                .checked_sub_offset(pre_gap_offset)
-                .ok_or_else(result_out_of_range)?;
-            Utc.from_utc_datetime(&utc).with_timezone(&Local)
-        }
+        LocalResult::None => resolve_gap(naive)?,
     };
     local_in_range(resolved).ok_or_else(result_out_of_range)
+}
+
+/// Resolve a local time that chrono cannot place (a spring-forward gap) by
+/// reading it with the offset in force before the gap; see [`resolve_local`].
+fn resolve_gap(naive: NaiveDateTime) -> Result<DateTime<Local>> {
+    let mut pre_gap_offset = None;
+    for days in 1..=3 {
+        // Looking back past the first date chrono can name means the
+        // time is at the start of its range, not in a gap.
+        let probe = naive
+            .checked_sub_days(Days::new(days))
+            .ok_or_else(result_out_of_range)?;
+        if let Some(dt) = probe.and_local_timezone(Local).earliest() {
+            pre_gap_offset = Some(*dt.offset());
+            break;
+        }
+    }
+    let pre_gap_offset =
+        pre_gap_offset.ok_or_else(|| TempsError::ambiguous_time(ERR_AMBIGUOUS_TIME))?;
+    // With the offset known, only the end of the range can stop this.
+    let utc = naive
+        .checked_sub_offset(pre_gap_offset)
+        .ok_or_else(result_out_of_range)?;
+    Ok(Utc.from_utc_datetime(&utc).with_timezone(&Local))
 }
 
 /// The civil date `day_ref` names, counted in calendar days from `today`.
@@ -265,24 +285,16 @@ fn shift_months(
     months: Months,
     direction: Direction,
 ) -> Result<DateTime<Local>> {
-    let shifted = match direction {
-        Direction::Past => now.checked_sub_months(months),
-        Direction::Future => now.checked_add_months(months),
+    // Shift the wall-clock reading and resolve it like any other local time,
+    // so a result in a gap or fold gets the same treatment as jiff gives it.
+    let naive = match direction {
+        Direction::Past => now.naive_local().checked_sub_months(months),
+        Direction::Future => now.naive_local().checked_add_months(months),
     };
-    shifted.ok_or_else(|| {
-        // chrono answers `None` both for a result outside its range and for a
-        // wall-clock time on the target date that a daylight-saving transition
-        // skips or repeats. Only the first is an overflow; tell them apart by
-        // redoing the arithmetic on the naive local reading.
-        let naive = match direction {
-            Direction::Past => now.naive_local().checked_sub_months(months),
-            Direction::Future => now.naive_local().checked_add_months(months),
-        };
-        match naive.map(resolve_local) {
-            None | Some(Err(TempsError::ArithmeticOverflow { .. })) => amount_out_of_range(),
-            Some(_) => TempsError::date_calculation(ERR_DATE_CALC_INVALID),
-        }
-    })
+    match naive.map(resolve_local) {
+        None | Some(Err(TempsError::ArithmeticOverflow { .. })) => Err(amount_out_of_range()),
+        Some(result) => result,
+    }
 }
 
 /// Chrono-based implementation of the TimeParser trait.
@@ -463,6 +475,15 @@ impl TimeParser for ChronoProvider {
                     // rather than silently falling through to midnight.
                     return Err(TempsError::invalid_time(
                         0,
+                        abs.minute.unwrap_or(0),
+                        abs.second.unwrap_or(0),
+                    ));
+                }
+                // The parser caps this field; a hand-built value past it is not a
+                // nanosecond of this second (chrono would read it as a leap second).
+                if abs.nanosecond.is_some_and(|ns| ns > 999_999_999) {
+                    return Err(TempsError::invalid_time(
+                        abs.hour.unwrap_or(0),
                         abs.minute.unwrap_or(0),
                         abs.second.unwrap_or(0),
                     ));
