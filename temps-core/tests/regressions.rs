@@ -1138,7 +1138,16 @@ fn control_characters_in_the_input_are_not_echoed_raw() {
     assert!(rendered.contains("\u{fffd}]0;pwned\u{fffd}\u{fffd}[2J\u{fffd}now"));
     assert!(rendered.contains("found `\u{fffd}`"), "{rendered}");
     for invisible in [
-        '\u{feff}', '\u{200b}', '\u{200d}', '\u{200f}', '\u{61c}', '\u{ad}',
+        '\u{feff}',
+        '\u{200b}',
+        '\u{200d}',
+        '\u{200f}',
+        '\u{61c}',
+        '\u{ad}',
+        '\u{e0041}',
+        '\u{fe0f}',
+        '\u{3164}',
+        '\u{fff9}',
     ] {
         let input = format!("a{invisible}b x");
         let rendered = parse(&input, Language::English)
