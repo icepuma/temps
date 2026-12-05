@@ -5,8 +5,10 @@
 #
 # Each floor is the OLDEST release the workspace builds and passes its tests with, not the
 # newest one, so temps also unifies with graphs that hold an older patch (through an exact pin
-# or an upper bound elsewhere). chrono 0.4.34 is the first release with `TimeDelta`; jiff,
-# thiserror, chumsky, ariadne and mockall work from the first release of their line. The
+# or an upper bound elsewhere). chrono 0.4.34 is the first release with `TimeDelta`; jiff 1.1.0
+# is the first whose jiff-core range-checks sub-second instants at `Timestamp::MIN`
+# (jiff 1.0.x still accepts the buggy jiff-core 1.0.0); thiserror, chumsky and ariadne
+# work from the first release of their line. The
 # `minimal-versions` CI job resolves every direct dependency to its floor and runs the tests,
 # so raise a floor in the same change that starts needing a newer release.
 #
