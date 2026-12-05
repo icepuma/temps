@@ -245,13 +245,12 @@ where
         .then(exactly_two_digit_number())
         .then(punct(':').ignore_then(exactly_two_digit_number()).or_not())
         .then(opt_space().ignore_then(meridiem()).or_not())
-        .try_map(|(((hour, minute), second), mer), span| {
+        .validate(|(((hour, minute), second), mer), extra, emitter| {
             let second = second.unwrap_or(0);
-            if time_utils::is_valid_time(hour, minute, second, mer) {
-                Ok((hour, minute, second, mer))
-            } else {
-                Err(Rich::custom(span, "invalid time"))
+            if !time_utils::is_valid_time(hour, minute, second, mer) {
+                emitter.emit(Rich::custom(extra.span(), "invalid time"));
             }
+            (hour, minute, second, mer)
         })
 }
 
@@ -262,12 +261,11 @@ where
 {
     two_digit_number()
         .then(opt_space().ignore_then(meridiem()))
-        .try_map(|(hour, mer), span| {
-            if time_utils::is_valid_time(hour, 0, 0, Some(mer)) {
-                Ok((hour, 0, 0, Some(mer)))
-            } else {
-                Err(Rich::custom(span, "invalid time"))
+        .validate(|(hour, mer), extra, emitter| {
+            if !time_utils::is_valid_time(hour, 0, 0, Some(mer)) {
+                emitter.emit(Rich::custom(extra.span(), "invalid time"));
             }
+            (hour, 0, 0, Some(mer))
         })
 }
 
@@ -285,12 +283,11 @@ where
     I: TokenInput<'t, 's>,
 {
     choice((
-        two_digit_number().try_map(|h, span| {
-            if h <= 23 {
-                Ok(h)
-            } else {
-                Err(Rich::custom(span, "hour must be 0-23"))
+        two_digit_number().validate(|h, extra, emitter| {
+            if h > 23 {
+                emitter.emit(Rich::custom(extra.span(), "hour must be 0-23"));
             }
+            h
         }),
         word_ci("noon").to(12u8),
         word_ci("midnight").to(0u8),
@@ -324,63 +321,37 @@ where
             }
         });
 
-    choice((half_past, quarter_past, quarter_to)).try_map(|(hour, minute, second, mer), span| {
-        if time_utils::is_valid_time(hour, minute, second, mer) {
-            Ok((hour, minute, second, mer))
-        } else {
-            Err(Rich::custom(span, "invalid time"))
-        }
+    // `raw_hour` has already rejected an hour past 23, which is all that
+    // could make these times invalid.
+    choice((half_past, quarter_past, quarter_to))
+}
+
+/// A clock time written with digits or as a fraction of the hour: `3:30 pm`,
+/// `3 pm`, `half past 3`.
+fn numeric_time<'t, 's: 't, I>() -> impl Parser<'t, I, Time, ParserError<'t, 's>> + Clone
+where
+    I: TokenInput<'t, 's>,
+{
+    // Disjoint on their first token: a number, or `half`/`quarter`.
+    choice((fractional_time(), time_digits())).map(|(hour, minute, second, meridiem)| Time {
+        hour,
+        minute,
+        second,
+        meridiem,
     })
 }
 
-fn time_expr<'t, 's: 't, I>() -> impl Parser<'t, I, TimeExpression, ParserError<'t, 's>> + Clone
+fn named_time<'t, 's: 't, I>() -> impl Parser<'t, I, Time, ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
-    choice((
-        fractional_time().map(|(hour, minute, second, meridiem)| {
-            TimeExpression::Time(Time {
-                hour,
-                minute,
-                second,
-                meridiem,
-            })
-        }),
-        time_digits().map(|(hour, minute, second, meridiem)| {
-            TimeExpression::Time(Time {
-                hour,
-                minute,
-                second,
-                meridiem,
-            })
-        }),
-    ))
-}
-
-fn named_time<'t, 's: 't, I>() -> impl Parser<'t, I, TimeExpression, ParserError<'t, 's>> + Clone
-where
-    I: TokenInput<'t, 's>,
-{
-    choice((
-        word_ci("noon").to(TimeExpression::Time(Time {
-            hour: 12,
-            minute: 0,
-            second: 0,
-            meridiem: None,
-        })),
-        word_ci("midnight").to(TimeExpression::Time(Time {
-            hour: 0,
-            minute: 0,
-            second: 0,
-            meridiem: None,
-        })),
-        word_ci("teatime").to(TimeExpression::Time(Time {
-            hour: 16,
-            minute: 0,
-            second: 0,
-            meridiem: None,
-        })),
-    ))
+    let at = |hour| Time {
+        hour,
+        minute: 0,
+        second: 0,
+        meridiem: None,
+    };
+    phrases_ci([("noon", at(12)), ("midnight", at(0)), ("teatime", at(16))])
 }
 
 /// Parse part-of-day: "morning", "afternoon", "evening", "night".
@@ -460,7 +431,7 @@ where
         }),
         phrase_ci("next weekend").to(DayReference::Weekday {
             day: Weekday::Saturday,
-            modifier: Some(WeekdayModifier::Next),
+            modifier: Some(WeekdayModifier::NextWeek),
         }),
     ))
 }
@@ -576,15 +547,11 @@ fn day_expr<'t, 's: 't, I>() -> impl Parser<'t, I, TimeExpression, ParserError<'
 where
     I: TokenInput<'t, 's>,
 {
+    // Every standalone clock time may follow `at`. The alternatives start on
+    // disjoint tokens (a number, `half`/`quarter`, `noon`/`midnight`/`teatime`).
     let at_time = word_ci("at")
         .ignore_then(space())
-        .ignore_then(time_digits())
-        .map(|(hour, minute, second, meridiem)| Time {
-            hour,
-            minute,
-            second,
-            meridiem,
-        });
+        .ignore_then(choice((numeric_time(), named_time())).labelled("time of day"));
 
     day_reference()
         .then(
@@ -651,12 +618,16 @@ where
         .then(two_digit_number())
         .then(separator)
         .then(four_digit_number())
-        .try_map(|((((day, first), month), second), year), span| {
-            if first == second && time_utils::is_valid_calendar_date(year, month, day) {
-                Ok(TimeExpression::Date(StandardDate { day, month, year }))
-            } else {
-                Err(Rich::custom(span, "invalid date"))
+        .validate(|((((day, first), month), second), year), extra, emitter| {
+            if first != second {
+                emitter.emit(Rich::custom(
+                    extra.span(),
+                    "mixed date separators; use `/` or `-` throughout",
+                ));
+            } else if !time_utils::is_valid_calendar_date(year, month, day) {
+                emitter.emit(Rich::custom(extra.span(), "invalid calendar date"));
             }
+            TimeExpression::Date(StandardDate { day, month, year })
         })
 }
 
@@ -680,8 +651,12 @@ where
         now_expr().labelled("`now`"),
         standalone_daytime().labelled("standalone (tonight, EOD)"),
         this_part_of_day().labelled("this morning/afternoon/evening"),
-        named_time().labelled("named time (noon, midnight, teatime)"),
-        time_expr().labelled("time of day"),
+        named_time()
+            .map(TimeExpression::Time)
+            .labelled("named time (noon, midnight, teatime)"),
+        numeric_time()
+            .map(TimeExpression::Time)
+            .labelled("time of day"),
         relative_past().labelled("`<n> <unit> ago`"),
         relative_future().labelled("`in <n> <unit>`"),
         week_from_now().labelled("a week from now/today"),

@@ -225,13 +225,12 @@ where
         .then_ignore(punct(':'))
         .then(exactly_two_digit_number())
         .then(punct(':').ignore_then(exactly_two_digit_number()).or_not())
-        .try_map(|((hour, minute), second), span| {
+        .validate(|((hour, minute), second), extra, emitter| {
             let second = second.unwrap_or(0);
-            if time_utils::is_valid_24_hour_time(hour, minute, second) {
-                Ok((hour, minute, second))
-            } else {
-                Err(Rich::custom(span, "invalid time"))
+            if !time_utils::is_valid_24_hour_time(hour, minute, second) {
+                emitter.emit(Rich::custom(extra.span(), "invalid time"));
             }
+            (hour, minute, second)
         })
 }
 
@@ -271,7 +270,7 @@ where
 {
     let um_time = word_ci("um")
         .ignore_then(space())
-        .ignore_then(time_digits())
+        .ignore_then(time_digits().labelled("Uhrzeit"))
         .then_ignore(uhr_suffix());
 
     day_reference()
@@ -343,12 +342,11 @@ where
         .then(two_digit_number())
         .then_ignore(punct('.'))
         .then(four_digit_number())
-        .try_map(|((day, month), year), span| {
-            if time_utils::is_valid_calendar_date(year, month, day) {
-                Ok(TimeExpression::Date(StandardDate { day, month, year }))
-            } else {
-                Err(Rich::custom(span, "invalid calendar date"))
+        .validate(|((day, month), year), extra, emitter| {
+            if !time_utils::is_valid_calendar_date(year, month, day) {
+                emitter.emit(Rich::custom(extra.span(), "invalid calendar date"));
             }
+            TimeExpression::Date(StandardDate { day, month, year })
         })
 }
 
