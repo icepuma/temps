@@ -213,11 +213,12 @@ fn weekday_modifiers_accept_every_inflection_and_an_optional_am() {
         ("kommenden Montag", Some(WeekdayModifier::Next)),
         ("letzter Montag", Some(WeekdayModifier::Last)),
         ("vergangenen Montag", Some(WeekdayModifier::Last)),
-        ("diesen Montag", Some(WeekdayModifier::This)),
+        ("diesen Montag", None),
         ("am Montag", None),
         ("am nächsten Montag", Some(WeekdayModifier::Next)),
     ] {
         assert_eq!(day(input), monday(modifier), "{input:?}");
     }
     assert!(temps_core::parse("am morgen", temps_core::Language::German).is_err());
+    assert!(temps_core::parse("dieses Montag", temps_core::Language::German).is_err());
 }
