@@ -83,6 +83,24 @@ fn pinned_provider_keeps_the_zone_of_the_instant_it_was_given() {
     assert_eq!(today.hour(), 0);
 }
 
+#[test]
+fn absolute_and_calendar_dates_resolve_in_the_pinned_zone_not_the_system_one() {
+    // Chatham's +13:45 is unlikely to be any machine's system zone.
+    let zone = "Pacific/Chatham";
+    let provider = JiffProvider::at(at_zone(zone, 2024, 1, 15, 10, 0));
+    for (input, wall) in [
+        ("2024-01-16", "2024-01-16T00:00:00"),
+        ("16/01/2024", "2024-01-16T00:00:00"),
+        ("2024-01-16T10:00:00", "2024-01-16T10:00:00"),
+        // An explicit offset fixes the instant; the result is shown in the pinned zone.
+        ("2024-01-16T10:00:00Z", "2024-01-16T23:45:00"),
+    ] {
+        let resolved = resolve(&provider, input, Language::English);
+        assert_eq!(resolved.time_zone().iana_name(), Some(zone), "{input:?}");
+        assert_eq!(resolved.datetime().to_string(), wall, "{input:?}");
+    }
+}
+
 // ===== Relative arithmetic =====
 
 #[test]
@@ -651,10 +669,9 @@ fn each_kind_of_out_of_range_result_gets_the_documented_variant() {
 
 #[test]
 fn calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly() {
-    // jiff 0.2.37 range-checks only the whole second when it turns the shifted
-    // civil datetime back into an instant. A result a fraction of a second
-    // before `Timestamp::MIN` tripped a debug assertion inside jiff, and a
-    // release build returned a `ZonedDateTime` earlier than `Timestamp::MIN`.
+    // Regression: jiff 0.2.37 range-checked only the whole second here, so a
+    // result a fraction of a second before `Timestamp::MIN` tripped a debug
+    // assertion inside jiff or came back out of range in release builds.
     let utc_at = |dt: DateTime| dt.to_zoned_datetime(TimeZone::UTC).unwrap();
 
     let cases = [
@@ -1240,17 +1257,16 @@ fn civil_datetime_input_is_accepted_by_the_pinned_provider() {
     assert_eq!(provider.now(), fixed);
 }
 
-// ===== Known upstream issues =====
+// ===== Regressions fixed upstream =====
 //
-// jiff 0.2.37 truncates a negative Unix timestamp toward zero when it looks up
-// a zone's offset, so a pre-1970 instant in the last second before a transition
-// is given the offset that applies after the transition. It also range-checks
-// only the whole second when it converts a civil datetime to an instant. These
-// tests state the correct behaviour and should pass once jiff fixes each bug.
+// jiff 0.2.37 truncated a negative Unix timestamp toward zero when it looked up
+// a zone's offset, and range-checked only the whole second when it converted a
+// civil datetime to an instant. jiff 1.1 (with jiff-core 1.1) fixes both;
+// these tests keep it so. jiff 1.0.x still allows the buggy jiff-core 1.0.0,
+// which is why the floor is 1.1.0.
 
 #[test]
-#[ignore = "upstream jiff bug: TZif lookup truncates negative sub-second timestamps"]
-fn upstream_jiff_bug_pre_1970_sub_second_instant_gets_the_offset_in_force() {
+fn pre_1970_sub_second_instant_gets_the_offset_in_force() {
     // New York fell back at 1961-10-29T06:00:00Z (02:00 EDT became 01:00 EST),
     // so half a second earlier it was still EDT.
     let new_york = TimeZone::get("America/New_York").unwrap();
@@ -1273,8 +1289,7 @@ fn upstream_jiff_bug_pre_1970_sub_second_instant_gets_the_offset_in_force() {
 }
 
 #[test]
-#[ignore = "upstream jiff bug: TZif lookup truncates negative sub-second timestamps"]
-fn upstream_jiff_bug_later_today_before_a_pre_1970_midnight_transition_stays_today() {
+fn later_today_before_a_pre_1970_midnight_transition_stays_today() {
     // Tokyo sprang forward at local midnight on 1950-05-07 (00:00 became 01:00).
     // "later today" clamps to one nanosecond before that midnight, which is
     // still 23:59:59.999999999+09:00 on May 6.
@@ -1286,8 +1301,7 @@ fn upstream_jiff_bug_later_today_before_a_pre_1970_midnight_transition_stays_tod
 }
 
 #[test]
-#[ignore = "upstream jiff bug: civil-to-instant conversion range-checks only the whole second"]
-fn upstream_jiff_bug_civil_datetime_just_before_timestamp_min_is_rejected() {
+fn civil_datetime_just_before_timestamp_min_is_rejected() {
     // One nanosecond before `Timestamp::MIN` (`-009999-01-02T01:59:59Z`). jiff
     // checks only the whole second, which is in range, so a debug build panics
     // in an assertion and a release build accepts the datetime. temps guards
