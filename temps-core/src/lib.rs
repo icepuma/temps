@@ -91,9 +91,10 @@ pub enum TimeExpression {
     /// Resolves to `now + 2h`, clamped to the last instant of the local day:
     /// one nanosecond before the next local day begins, `23:59:59.999999999` on
     /// an ordinary day. It is never earlier than now. At the end of the
-    /// backend's range, where the next local day cannot be represented,
-    /// `ChronoProvider` clamps to the last instant it can represent instead,
-    /// while `JiffProvider` fails with a `DateCalculationError`.
+    /// backend's range, where the next local day cannot be represented, both
+    /// backends clamp to the last instant they can represent instead.
+    /// `JiffProvider` fails with a `DateCalculationError` only in the rare zone
+    /// where that instant reads as an earlier local date than now.
     LaterToday,
 }
 
@@ -420,6 +421,10 @@ pub enum WeekdayModifier {
     /// The occurrence within the current Monday-to-Sunday week, which may be
     /// in the past (e.g. "this weekend" asked on a Sunday).
     This,
+    /// The occurrence within the following Monday-to-Sunday week, i.e. the
+    /// [`This`](WeekdayModifier::This) occurrence plus seven days (e.g. "next
+    /// weekend", which is never the coming Saturday of the current week).
+    NextWeek,
 }
 
 /// AM/PM indicator for 12-hour time format.
@@ -804,6 +809,10 @@ pub mod time_utils {
                 // Same Monday-to-Sunday week, looking backwards if already passed
                 days_diff
             }
+            Some(WeekdayModifier::NextWeek) => {
+                // Same weekday in the following Monday-to-Sunday week
+                days_diff + 7
+            }
             Some(WeekdayModifier::Last) => {
                 // Previous occurrence (not including today)
                 if days_diff < 0 {
@@ -914,7 +923,7 @@ pub mod common {
     /// A boxed token parser.
     ///
     /// Needed wherever a homogeneous collection of parsers is required — most
-    /// notably when [`phrase`] folds a phrase's tokens into a single parser.
+    /// notably when a multi-token phrase (see [`phrase_ci`]) folds a phrase's tokens into a single parser.
     pub type BoxedParser<'t, 's, I, O> = chumsky::Boxed<'t, 't, I, O, ParserError<'t, 's>>;
 
     /// Turn a source string and its lexed tokens into a parser input.
@@ -961,7 +970,7 @@ pub mod common {
     where
         I: TokenInput<'t, 's>,
     {
-        just(Token::Space).or_not().ignored()
+        just(Token::Space).labelled("whitespace").or_not().ignored()
     }
 
     /// Match a single punctuation character, e.g. `punct(':')`.
@@ -1209,17 +1218,23 @@ pub mod common {
     // ----- Numbers -----
 
     /// Parse a [`Token::Number`] of any width as an `i64`.
+    ///
+    /// A number too large for an `i64` is reported through `validate`, so the
+    /// message survives the `.labelled(...)` of any enclosing rule: a label
+    /// replaces a primary error's reason, and a custom reason has no `found`
+    /// token, which would then read as "found end of input".
     pub fn digit_number<'t, 's: 't, I>() -> impl Parser<'t, I, i64, ParserError<'t, 's>> + Clone
     where
         I: TokenInput<'t, 's>,
     {
         select! { Token::Number(digits) => digits }
-            .try_map(|digits: &str, span| {
-                digits
-                    .parse::<i64>()
-                    .map_err(|e| Rich::custom(span, e.to_string()))
-            })
             .labelled("number")
+            .validate(|digits: &str, extra, emitter| {
+                digits.parse::<i64>().unwrap_or_else(|_| {
+                    emitter.emit(Rich::custom(extra.span(), "number too large"));
+                    0
+                })
+            })
     }
 
     /// Parse a 1 or 2 digit [`Token::Number`] as a `u8`.
@@ -1237,13 +1252,13 @@ pub mod common {
     where
         I: TokenInput<'t, 's>,
     {
-        select! { Token::Number(digits) if matches!(digits.len(), 1 | 2) => digits }.try_map(
-            |digits: &str, span| {
+        select! { Token::Number(digits) if matches!(digits.len(), 1 | 2) => digits }
+            .try_map(|digits: &str, span| {
                 digits
                     .parse::<u8>()
                     .map_err(|e| Rich::custom(span, e.to_string()))
-            },
-        )
+            })
+            .labelled("number")
     }
 
     /// Parse an exactly-2-digit [`Token::Number`] as a `u8`.
@@ -1353,12 +1368,11 @@ pub mod common {
             .then(exactly_two_digit_number())
             .then_ignore(punct('-'))
             .then(exactly_two_digit_number())
-            .try_map(|((year, month), day), span| {
-                if time_utils::is_valid_calendar_date(year, month, day) {
-                    Ok((year, month, day))
-                } else {
-                    Err(Rich::custom(span, "invalid calendar date"))
+            .validate(|((year, month), day), extra, emitter| {
+                if !time_utils::is_valid_calendar_date(year, month, day) {
+                    emitter.emit(Rich::custom(extra.span(), "invalid calendar date"));
                 }
+                (year, month, day)
             });
 
         // The date/time separator is either the ISO `T` designator — lexed as a
@@ -1376,13 +1390,12 @@ pub mod common {
                     .or_not(),
             )
             .then(timezone().or_not())
-            .try_map(|(((hour, minute), sec_part), tz), span| {
+            .validate(|(((hour, minute), sec_part), tz), extra, emitter| {
                 let second = sec_part.as_ref().map_or(0, |(s, _)| *s);
-                if time_utils::is_valid_24_hour_time(hour, minute, second) {
-                    Ok((hour, minute, sec_part, tz))
-                } else {
-                    Err(Rich::custom(span, "invalid time"))
+                if !time_utils::is_valid_24_hour_time(hour, minute, second) {
+                    emitter.emit(Rich::custom(extra.span(), "invalid time"));
                 }
+                (hour, minute, sec_part, tz)
             });
 
         date.then(time.or_not())
@@ -1670,31 +1683,29 @@ pub mod language {
 ///
 /// # Supported Formats
 ///
-/// ## Relative Time
-/// - "in 5 minutes", "5 minutes ago"
-/// - "in 2 hours", "an hour ago"
-/// - "in 3 days", "2 days ago"
-/// - "in a week", "2 weeks ago"
-/// - "in 6 months", "a month ago"
-/// - "in 2 years", "a year ago"
+/// Each language has its own grammar; a format listed for one language is a
+/// parse error in the other. Only ISO 8601 is shared.
 ///
-/// ## Day References
-/// - "today", "yesterday", "tomorrow"
-/// - "Monday", "Tuesday", etc.
-/// - "next Monday", "last Friday"
+/// ## English
+/// - Relative: "in 5 minutes", "5 minutes ago", "an hour ago", "in a week",
+///   "in a couple of days", "a week from now"
+/// - Days: "today", "yesterday", "tomorrow", "Monday", "next Monday",
+///   "last Friday", "this weekend", "next weekend"
+/// - Times: "3:30 pm", "10:15 am", "3 pm", "14:30", "noon", "half past 3"
+/// - Dates (day first): "15/03/2024", "31-12-2025"
+/// - Combined: "tomorrow at 3:30 pm", "next Monday at 9:00 am",
+///   "tomorrow at noon", "tomorrow morning"
 ///
-/// ## Times
-/// - "3:30 pm", "10:15 am"
-/// - "14:30", "09:00"
+/// ## German
+/// - Relative: "in 5 Minuten", "vor 2 Stunden", "in einer Woche"
+/// - Days: "heute", "gestern", "morgen", "übermorgen", "Montag",
+///   "nächsten Montag", "letzten Freitag"
+/// - Times (24-hour): "14:30", "9:45 Uhr"
+/// - Dates: "15.03.2024"
+/// - Combined: "morgen um 14:30", "nächsten Montag um 21:00 Uhr"
 ///
-/// ## Dates
-/// - "15/03/2024", "31-12-2025"
-///
-/// ## Combined
-/// - "tomorrow at 3:30 pm"
-/// - "next Monday at 9:00 am"
-///
-/// ## ISO Format
+/// ## ISO 8601 (both languages)
+/// - "2024-01-15"
 /// - "2024-01-15T14:30:00Z"
 /// - "2024-01-15T14:30:00+02:00"
 /// - "2024-01-15T14:30:00.123Z"

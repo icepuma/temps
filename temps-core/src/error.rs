@@ -396,13 +396,16 @@ pub(crate) fn rich_errors_to_temps_error_with_empty_hint(
             .unwrap_or_else(|| input.chars().count())
     };
     let char_len = input.chars().count();
+    // What the report echoes: the input with every character that could act on
+    // a terminal replaced one for one, so character offsets still line up.
+    let shown: String = input.chars().map(visible).collect();
 
     let position = errors
         .first()
         .map(|e| byte_to_char(e.span().start))
         .unwrap_or(0);
 
-    let source = ariadne::Source::from(input);
+    let source = ariadne::Source::from(shown.as_str());
     let mut rendered = String::new();
     for err in &errors {
         let span = err.span();
@@ -410,7 +413,7 @@ pub(crate) fn rich_errors_to_temps_error_with_empty_hint(
         let end = byte_to_char(span.end).max(start + 1).min(char_len.max(1));
         let range = start..end;
         let (headline, detail) = format_rich(err);
-        let report = match Excerpt::cut(input, &source, range.clone()) {
+        let report = match Excerpt::cut(&shown, &source, range.clone()) {
             None => render_report(&source, range, &headline, &detail),
             Some(excerpt) => excerpt.render(&headline, &detail),
         };
@@ -680,6 +683,22 @@ impl Excerpt {
     }
 }
 
+/// `c`, or U+FFFD REPLACEMENT CHARACTER if echoing it could act on a terminal
+/// or reorder the text around it: a C0 or C1 control or DEL (an escape
+/// sequence can set a window title or clear the screen), or a bidi embedding,
+/// override or isolate (U+202A..=U+202E, U+2066..=U+2069), which can make a
+/// logged message read differently from what it contains. Tab and the line
+/// terminators are kept: ariadne lays lines out by them.
+fn visible(c: char) -> char {
+    let unsafe_control = c.is_control() && c != '\t' && !LINE_TERMINATORS.contains(&c);
+    let bidi = matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    if unsafe_control || bidi {
+        '\u{FFFD}'
+    } else {
+        c
+    }
+}
+
 /// `text` cut to its first [`MAX_ECHOED_TOKEN`] characters, with `…` marking
 /// a cut.
 fn shorten(text: &str) -> std::borrow::Cow<'_, str> {
@@ -703,7 +722,7 @@ fn format_rich(err: &chumsky::error::Rich<'_, crate::lexer::Token<'_>>) -> (Stri
             let found = match err.found() {
                 Some(Token::Space) => "whitespace".to_string(),
                 Some(Token::Word(text) | Token::Number(text)) => format!("`{}`", shorten(text)),
-                Some(token) => format!("`{token}`"),
+                Some(Token::Punct(c)) => format!("`{}`", visible(*c)),
                 None => "end of input".to_string(),
             };
 

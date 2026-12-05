@@ -2171,7 +2171,7 @@ en	next sunday	Day(Weekday { day: Sunday, modifier: Some(Next) })
 de	next tuesday	ERR
 en	next tuesday	Day(Weekday { day: Tuesday, modifier: Some(Next) })
 de	next weekend	ERR
-en	next weekend	Day(Weekday { day: Saturday, modifier: Some(Next) })
+en	next weekend	Day(Weekday { day: Saturday, modifier: Some(NextWeek) })
 de	night	ERR
 en	night	ERR
 de	nine	ERR

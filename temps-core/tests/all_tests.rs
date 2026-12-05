@@ -1583,7 +1583,7 @@ fn test_weekend_refs_english() {
             "next weekend",
             TimeExpression::Day(DayReference::Weekday {
                 day: Weekday::Saturday,
-                modifier: Some(WeekdayModifier::Next),
+                modifier: Some(WeekdayModifier::NextWeek),
             }),
         ),
     ];
