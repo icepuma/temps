@@ -1,13 +1,6 @@
 //! Common test helpers for chrono-based tests
 
 use chrono::{DateTime, Local, TimeZone};
-use mockall::automock;
-
-/// Common trait for mocking time sources in chrono tests
-#[automock]
-pub trait TimeSource: Send + Sync {
-    fn now(&self) -> DateTime<Local>;
-}
 
 /// Create a fixed DateTime for testing
 pub fn fixed_datetime(

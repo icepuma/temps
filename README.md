@@ -43,10 +43,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```toml
 [dependencies]
 # With chrono
-temps = { version = "5", features = ["chrono"] }
+temps = { version = "6", features = ["chrono"] }
 
 # With jiff
-temps = { version = "5", features = ["jiff"] }
+temps = { version = "6", features = ["jiff"] }
 ```
 
 ## Usage

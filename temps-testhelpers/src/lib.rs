@@ -1,9 +1,4 @@
-//! Test helpers and mocks for temps library
-
-pub mod core;
+//! Test helpers for the temps library
 
 #[cfg(feature = "chrono")]
 pub mod chrono;
-
-#[cfg(feature = "jiff")]
-pub mod jiff;
