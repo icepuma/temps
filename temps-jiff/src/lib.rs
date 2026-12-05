@@ -4,7 +4,7 @@
 //!
 //! This crate provides a `JiffProvider` that implements the `TimeParser` trait
 //! using the jiff datetime library. It enables parsing natural language time
-//! expressions into jiff's `Zoned` type.
+//! expressions into jiff's `ZonedDateTime` type.
 //!
 //! ## Features
 //!
@@ -40,7 +40,7 @@
 //!
 //! ## Error Handling
 //!
-//! All parsing operations return `Result<Zoned, TempsError>`. Common errors include:
+//! All parsing operations return `Result<ZonedDateTime, TempsError>`. Common errors include:
 //!
 //! - `ParseError`: Invalid input that cannot be parsed
 //! - `DateCalculationError`: A relative expression or a day reference, with or
@@ -54,7 +54,7 @@
 //! [`JiffProvider`]'s range limits say which error each kind of expression
 //! gets at the edges of jiff's range, and how that differs from chrono.
 
-use jiff::{Span, Zoned};
+use jiff::{Span, ZonedDateTime};
 use temps_core::{
     DayReference, Direction, Language, Result, TempsError, TimeExpression, TimeParser, TimeUnit,
     Weekday,
@@ -67,7 +67,7 @@ use temps_core::{
 
 /// Jiff-based implementation of the TimeParser trait.
 ///
-/// This provider uses jiff's `Zoned` as its datetime type, providing
+/// This provider uses jiff's `ZonedDateTime` as its datetime type, providing
 /// high-precision time calculations and comprehensive timezone support.
 ///
 /// ## Range limits
@@ -146,7 +146,7 @@ use temps_core::{
 /// offset by the instant's Unix second, which it truncates toward zero instead
 /// of flooring. For an instant before 1970 that falls within the last second
 /// before a transition and has a sub-second part, that lookup lands on the
-/// transition itself, so the `Zoned` carries the offset that applies *after*
+/// transition itself, so the `ZonedDateTime` carries the offset that applies *after*
 /// the transition. The instant is right, but the civil fields (date and wall
 /// clock) are wrong. For example, `1961-10-29T05:59:59.5Z` in
 /// `America/New_York` reads as `00:59:59.5-05:00` instead of
@@ -166,13 +166,13 @@ use temps_core::{
 /// civil datetime to an instant, it range-checks only the whole second. A civil
 /// datetime with a sub-second part in the last second before
 /// `jiff::Timestamp::MIN` passes that check. Debug builds then hit an assertion
-/// inside jiff, and release builds get a `Zoned` earlier than
+/// inside jiff, and release builds get a `ZonedDateTime` earlier than
 /// `Timestamp::MIN`. Calendar arithmetic (`1 day ago`, `12023 years ago`)
 /// produces such a datetime whenever the clock has a sub-second part and the
 /// result lands in that second, and the system clock can do that. temps checks
 /// the whole-second part of the result first and returns
 /// `TempsError::DateCalculationError`, so it neither panics nor returns an
-/// out-of-range `Zoned`. The ignored
+/// out-of-range `ZonedDateTime`. The ignored
 /// `upstream_jiff_bug_civil_datetime_just_before_timestamp_min_*` test should
 /// pass once jiff rejects these datetimes itself, and the check can go then.
 ///
@@ -189,7 +189,7 @@ use temps_core::{
 #[derive(Debug, Clone, Default)]
 pub struct JiffProvider {
     /// Fixed instant to resolve against, or `None` to read the system clock.
-    now: Option<Zoned>,
+    now: Option<ZonedDateTime>,
 }
 
 impl JiffProvider {
@@ -214,14 +214,14 @@ impl JiffProvider {
     /// use temps_jiff::JiffProvider;
     /// use temps_core::{Language, TimeParser, parse};
     ///
-    /// let fixed = date(2024, 1, 31).at(10, 0, 0, 0).to_zoned(TimeZone::UTC).unwrap();
+    /// let fixed = date(2024, 1, 31).at(10, 0, 0, 0).to_zoned_datetime(TimeZone::UTC).unwrap();
     /// let provider = JiffProvider::at(fixed);
     /// let expr = parse("tomorrow", Language::English).unwrap();
     /// let resolved = provider.parse_expression(expr).unwrap();
     /// assert_eq!(resolved.date().to_string(), "2024-02-01");
     /// ```
     #[must_use]
-    pub fn at(now: Zoned) -> Self {
+    pub fn at(now: ZonedDateTime) -> Self {
         Self { now: Some(now) }
     }
 }
@@ -268,11 +268,11 @@ const ERR_DAY_TIME_OUT_OF_RANGE: &str =
 /// converts it back to an instant in `now`'s zone. jiff 0.2.37 range-checks
 /// only the whole second of that conversion. A result with a sub-second part
 /// in the last second before `Timestamp::MIN` gets through: it trips a debug
-/// assertion inside jiff, and a release build returns a `Zoned` earlier than
+/// assertion inside jiff, and a release build returns a `ZonedDateTime` earlier than
 /// `Timestamp::MIN`. The same civil datetime without its sub-second part is
 /// checked correctly, and it is out of range exactly when the full result is.
 fn reject_calendar_shift_before_timestamp_min(
-    now: &Zoned,
+    now: &ZonedDateTime,
     span: Span,
 ) -> std::result::Result<(), jiff::Error> {
     // If the civil arithmetic itself fails, `checked_add` fails the same way.
@@ -288,7 +288,7 @@ fn reject_calendar_shift_before_timestamp_min(
         .with()
         .subsec_nanosecond(0)
         .build()?
-        .to_zoned(now.time_zone().clone())
+        .to_zoned_datetime(now.time_zone().clone())
         .map(drop)
 }
 
@@ -298,7 +298,7 @@ fn reject_calendar_shift_before_timestamp_min(
 /// Only the date is computed; turning it into an instant is left to the
 /// caller, so a day-at-time expression never has to materialise a midnight it
 /// was not asked for.
-fn day_reference_date(now: &Zoned, day_ref: DayReference) -> Result<jiff::civil::Date> {
+fn day_reference_date(now: &ZonedDateTime, day_ref: DayReference) -> Result<jiff::civil::Date> {
     let today = now.date();
     let (days, description) = match day_ref {
         DayReference::Today => return Ok(today),
@@ -336,10 +336,10 @@ fn day_reference_date(now: &Zoned, day_ref: DayReference) -> Result<jiff::civil:
 }
 
 impl TimeParser for JiffProvider {
-    type DateTime = Zoned;
+    type DateTime = ZonedDateTime;
 
     fn now(&self) -> Self::DateTime {
-        self.now.clone().unwrap_or_else(Zoned::now)
+        self.now.clone().unwrap_or_else(ZonedDateTime::now)
     }
 
     fn parse_expression(&self, expr: TimeExpression) -> Result<Self::DateTime> {
@@ -448,7 +448,7 @@ impl TimeParser for JiffProvider {
 
                     match &abs.timezone {
                         Some(temps_core::Timezone::Utc) => datetime
-                            .to_zoned(TimeZone::UTC)
+                            .to_zoned_datetime(TimeZone::UTC)
                             .map(|z| z.with_time_zone(TimeZone::system()))
                             .map_err(|e| {
                                 TempsError::backend_error(
@@ -468,7 +468,7 @@ impl TimeParser for JiffProvider {
                                 .map_err(|_| TempsError::invalid_timezone_offset(*total_minutes))?;
 
                             datetime
-                                .to_zoned(TimeZone::fixed(offset))
+                                .to_zoned_datetime(TimeZone::fixed(offset))
                                 .map(|z| z.with_time_zone(TimeZone::system()))
                                 .map_err(|e| {
                                     TempsError::backend_error(
@@ -479,7 +479,7 @@ impl TimeParser for JiffProvider {
                         }
                         None => {
                             // No timezone specified, treat as system timezone
-                            datetime.to_zoned(TimeZone::system()).map_err(|e| {
+                            datetime.to_zoned_datetime(TimeZone::system()).map_err(|e| {
                                 TempsError::backend_error(
                                     format!("{ERR_TIMEZONE_CONVERSION}: {e}"),
                                     "jiff",
@@ -490,7 +490,7 @@ impl TimeParser for JiffProvider {
                 } else {
                     // Date only, set time to midnight
                     let datetime = date.at(0, 0, 0, 0);
-                    datetime.to_zoned(TimeZone::system()).map_err(|e| {
+                    datetime.to_zoned_datetime(TimeZone::system()).map_err(|e| {
                         TempsError::backend_error(format!("{ERR_TIMEZONE_CONVERSION}: {e}"), "jiff")
                     })
                 }
@@ -499,7 +499,7 @@ impl TimeParser for JiffProvider {
                 let now = self.now();
                 day_reference_date(&now, day_ref)?
                     .at(0, 0, 0, 0)
-                    .to_zoned(now.time_zone().clone())
+                    .to_zoned_datetime(now.time_zone().clone())
                     .map_err(|e| {
                         TempsError::date_calculation_with_source(
                             ERR_DAY_MIDNIGHT_OUT_OF_RANGE,
@@ -525,7 +525,7 @@ impl TimeParser for JiffProvider {
                     jiff_time_components(hour, time.minute, time.second, 0)?;
 
                 date.at(hour, minute, second, nanosecond)
-                    .to_zoned(now.time_zone().clone())
+                    .to_zoned_datetime(now.time_zone().clone())
                     .map_err(|e| {
                         TempsError::backend_error(format!("Failed to create time: {e}"), "jiff")
                     })
@@ -559,7 +559,7 @@ impl TimeParser for JiffProvider {
                 // Out of range here means the same thing as for the day's
                 // midnight, so it is reported with the same variant.
                 date.at(hour, minute, second, nanosecond)
-                    .to_zoned(now.time_zone().clone())
+                    .to_zoned_datetime(now.time_zone().clone())
                     .map_err(|e| {
                         TempsError::date_calculation_with_source(
                             ERR_DAY_TIME_OUT_OF_RANGE,
@@ -575,10 +575,11 @@ impl TimeParser for JiffProvider {
 
                 // Clamp against the true end of the local day rather than a fixed
                 // 23:59:59, which need not exist and would drop sub-second precision.
-                let tomorrow_start = now
-                    .date()
-                    .tomorrow()
-                    .and_then(|tomorrow| tomorrow.at(0, 0, 0, 0).to_zoned(now.time_zone().clone()));
+                let tomorrow_start = now.date().tomorrow().and_then(|tomorrow| {
+                    tomorrow
+                        .at(0, 0, 0, 0)
+                        .to_zoned_datetime(now.time_zone().clone())
+                });
                 let last_today = match tomorrow_start {
                     Ok(tomorrow_start) => tomorrow_start
                         .checked_sub(Span::new().nanoseconds(1))
@@ -591,7 +592,8 @@ impl TimeParser for JiffProvider {
                     // jiff cannot represent the start of tomorrow, either its
                     // civil date or its instant, so today ends with jiff's range.
                     Err(e) => {
-                        let last_instant = jiff::Timestamp::MAX.to_zoned(now.time_zone().clone());
+                        let last_instant =
+                            jiff::Timestamp::MAX.to_zoned_datetime(now.time_zone().clone());
                         // Only a zone whose clocks go back across midnight can
                         // read that instant as another date than `now`.
                         if last_instant.date() != now.date() {
@@ -622,7 +624,7 @@ impl TimeParser for JiffProvider {
 
                 jiff_date
                     .at(0, 0, 0, 0)
-                    .to_zoned(jiff::tz::TimeZone::system())
+                    .to_zoned_datetime(jiff::tz::TimeZone::system())
                     .map_err(|e| {
                         TempsError::backend_error(format!("Failed to create date: {e}"), "jiff")
                     })
@@ -631,7 +633,7 @@ impl TimeParser for JiffProvider {
     }
 }
 
-/// Parse a natural language time expression into a jiff `Zoned` datetime.
+/// Parse a natural language time expression into a jiff `ZonedDateTime` datetime.
 ///
 /// This is a convenience function that combines parsing and time calculation
 /// in a single call.
@@ -643,7 +645,7 @@ impl TimeParser for JiffProvider {
 ///
 /// # Returns
 ///
-/// Returns `Ok(Zoned)` if parsing succeeds, or `Err(TempsError)`
+/// Returns `Ok(ZonedDateTime)` if parsing succeeds, or `Err(TempsError)`
 /// if the input cannot be parsed or the date calculation fails.
 ///
 /// # Examples
@@ -669,7 +671,7 @@ impl TimeParser for JiffProvider {
 /// - Date calculation results in an invalid date
 /// - Components are out of valid ranges (e.g., month 13)
 /// - The jiff library returns an error during calculations
-pub fn parse_to_zoned(input: &str, language: Language) -> Result<Zoned> {
+pub fn parse_to_zoned(input: &str, language: Language) -> Result<ZonedDateTime> {
     let expr = temps_core::parse(input, language)?;
     JiffProvider::new().parse_expression(expr)
 }

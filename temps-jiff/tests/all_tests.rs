@@ -6,19 +6,19 @@
 //! from production and hides the very bugs these tests exist to catch.
 
 use jiff::{
-    Span, Zoned,
+    Span, ZonedDateTime,
     civil::{DateTime, date},
     tz::TimeZone,
 };
 use temps_core::*;
 use temps_jiff::*;
 
-/// A `Zoned` in an explicitly named IANA zone.
+/// A `ZonedDateTime` in an explicitly named IANA zone.
 ///
 /// Zone-specific behaviour is pinned this way instead of via the `TZ`
 /// environment variable, which is process-wide and would make the suite
 /// order-dependent under a parallel test runner.
-fn at_zone(zone: &str, y: i16, m: i8, d: i8, hour: i8, minute: i8) -> Zoned {
+fn at_zone(zone: &str, y: i16, m: i8, d: i8, hour: i8, minute: i8) -> ZonedDateTime {
     date(y, m, d)
         .at(hour, minute, 0, 0)
         .in_tz(zone)
@@ -27,15 +27,15 @@ fn at_zone(zone: &str, y: i16, m: i8, d: i8, hour: i8, minute: i8) -> Zoned {
         })
 }
 
-/// A `Zoned` in UTC, for tests that only care about arithmetic.
-fn utc(y: i16, m: i8, d: i8, hour: i8, minute: i8) -> Zoned {
+/// A `ZonedDateTime` in UTC, for tests that only care about arithmetic.
+fn utc(y: i16, m: i8, d: i8, hour: i8, minute: i8) -> ZonedDateTime {
     date(y, m, d)
         .at(hour, minute, 0, 0)
-        .to_zoned(TimeZone::UTC)
+        .to_zoned_datetime(TimeZone::UTC)
         .unwrap()
 }
 
-fn resolve(provider: &JiffProvider, input: &str, language: Language) -> Zoned {
+fn resolve(provider: &JiffProvider, input: &str, language: Language) -> ZonedDateTime {
     let expr = parse(input, language).unwrap_or_else(|e| panic!("failed to parse {input:?}: {e}"));
     provider
         .parse_expression(expr)
@@ -60,7 +60,7 @@ const BOTH_DIRECTIONS: [Direction; 2] = [Direction::Past, Direction::Future];
 fn system_clock_provider_returns_a_plausible_now() {
     let provider = JiffProvider::new();
     let now = provider.now();
-    assert!(now > Zoned::default());
+    assert!(now > ZonedDateTime::default());
 }
 
 #[test]
@@ -367,7 +367,7 @@ fn arithmetic_beyond_the_calendar_says_what_failed() {
     let almost_a_day_after_the_start = JiffProvider::at(
         date(-9999, 1, 3)
             .at(1, 59, 58, 700_000_000)
-            .to_zoned(TimeZone::UTC)
+            .to_zoned_datetime(TimeZone::UTC)
             .unwrap(),
     );
 
@@ -420,11 +420,11 @@ fn arithmetic_beyond_the_calendar_says_what_failed() {
 }
 
 /// The start of the day after `now`'s local date, as jiff resolves it.
-fn start_of_tomorrow(now: &Zoned) -> std::result::Result<Zoned, jiff::Error> {
+fn start_of_tomorrow(now: &ZonedDateTime) -> std::result::Result<ZonedDateTime, jiff::Error> {
     now.date()
         .tomorrow()?
         .at(0, 0, 0, 0)
-        .to_zoned(now.time_zone().clone())
+        .to_zoned_datetime(now.time_zone().clone())
 }
 
 /// jiff cannot represent the start of the day after its last one, but that is
@@ -462,7 +462,7 @@ fn later_today_within_two_hours_of_the_last_instant_stops_at_it() {
     for now in [
         utc(9999, 12, 30, 21, 0),
         utc(9999, 12, 30, 22, 0),
-        jiff::Timestamp::MAX.to_zoned(TimeZone::UTC),
+        jiff::Timestamp::MAX.to_zoned_datetime(TimeZone::UTC),
         at_zone("America/New_York", 9999, 12, 30, 16, 30),
         at_zone("Asia/Tokyo", 9999, 12, 31, 6, 0),
     ] {
@@ -494,7 +494,7 @@ fn later_today_fails_rather_than_leave_today_when_the_last_instant_reads_as_yest
     let now = utc(9999, 12, 30, 21, 30).with_time_zone(zone.clone());
     assert_eq!(now.date(), date(9999, 12, 30), "premise");
     assert_eq!(
-        jiff::Timestamp::MAX.to_zoned(zone).date(),
+        jiff::Timestamp::MAX.to_zoned_datetime(zone).date(),
         date(9999, 12, 29),
         "premise"
     );
@@ -509,11 +509,11 @@ fn later_today_fails_rather_than_leave_today_when_the_last_instant_reads_as_yest
 
 /// A clock `minutes` after the first instant jiff can represent,
 /// `-009999-01-02T01:59:59Z`, in the given zone.
-fn just_after_timestamp_min(minutes: i64, zone: TimeZone) -> Zoned {
+fn just_after_timestamp_min(minutes: i64, zone: TimeZone) -> ZonedDateTime {
     jiff::Timestamp::MIN
         .checked_add(Span::new().minutes(minutes))
         .unwrap()
-        .to_zoned(zone)
+        .to_zoned_datetime(zone)
 }
 
 #[test]
@@ -654,8 +654,8 @@ fn calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly() 
     // jiff 0.2.37 range-checks only the whole second when it turns the shifted
     // civil datetime back into an instant. A result a fraction of a second
     // before `Timestamp::MIN` tripped a debug assertion inside jiff, and a
-    // release build returned a `Zoned` earlier than `Timestamp::MIN`.
-    let utc_at = |dt: DateTime| dt.to_zoned(TimeZone::UTC).unwrap();
+    // release build returned a `ZonedDateTime` earlier than `Timestamp::MIN`.
+    let utc_at = |dt: DateTime| dt.to_zoned_datetime(TimeZone::UTC).unwrap();
 
     let cases = [
         (
@@ -681,7 +681,7 @@ fn calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly() 
         (
             date(-9999, 1, 2)
                 .at(20, 59, 58, 700_000_000)
-                .to_zoned(TimeZone::fixed(jiff::tz::offset(-5)))
+                .to_zoned_datetime(TimeZone::fixed(jiff::tz::offset(-5)))
                 .unwrap(),
             "vor 1 Tag",
             Language::German,
@@ -690,7 +690,7 @@ fn calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly() 
         (
             date(-9999, 1, 4)
                 .at(0, 59, 58, 700_000_000)
-                .to_zoned(TimeZone::fixed(jiff::tz::offset(23)))
+                .to_zoned_datetime(TimeZone::fixed(jiff::tz::offset(23)))
                 .unwrap(),
             "1 day ago",
             Language::English,
@@ -749,7 +749,7 @@ fn calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly() 
 fn day_at_time_can_reach_back_to_the_first_representable_day() {
     let first_day_at_22 = date(-9999, 1, 2)
         .at(22, 0, 0, 0)
-        .to_zoned(TimeZone::UTC)
+        .to_zoned_datetime(TimeZone::UTC)
         .unwrap();
 
     // One day after the first representable day.
@@ -1211,9 +1211,9 @@ fn invalid_programmatic_inputs_are_rejected() {
 
 #[test]
 fn the_convenience_function_uses_the_system_clock() {
-    let before = Zoned::now();
+    let before = ZonedDateTime::now();
     let resolved = parse_to_zoned("now", Language::English).unwrap();
-    let after = Zoned::now();
+    let after = ZonedDateTime::now();
 
     assert!(resolved >= before && resolved <= after);
 
@@ -1232,9 +1232,9 @@ fn the_convenience_function_uses_the_system_clock() {
 
 #[test]
 fn civil_datetime_input_is_accepted_by_the_pinned_provider() {
-    // Guards the `DateTime` -> `Zoned` construction used to pin the provider.
+    // Guards the `DateTime` -> `ZonedDateTime` construction used to pin the provider.
     let fixed = DateTime::constant(2024, 3, 15, 10, 30, 0, 0)
-        .to_zoned(TimeZone::UTC)
+        .to_zoned_datetime(TimeZone::UTC)
         .unwrap();
     let provider = JiffProvider::at(fixed.clone());
     assert_eq!(provider.now(), fixed);
@@ -1264,7 +1264,7 @@ fn upstream_jiff_bug_pre_1970_sub_second_instant_gets_the_offset_in_force() {
     let now = "1965-06-01T04:59:59.5Z"
         .parse::<jiff::Timestamp>()
         .unwrap()
-        .to_zoned(havana);
+        .to_zoned_datetime(havana);
     let provider = JiffProvider::at(now.clone());
 
     let today = resolve(&provider, "today", Language::English);
@@ -1294,12 +1294,12 @@ fn upstream_jiff_bug_civil_datetime_just_before_timestamp_min_is_rejected() {
     // against this in its calendar arithmetic; see
     // calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly.
     let just_before = date(-9999, 1, 2).at(1, 59, 58, 999_999_999);
-    assert!(just_before.to_zoned(TimeZone::UTC).is_err());
+    assert!(just_before.to_zoned_datetime(TimeZone::UTC).is_err());
 
     // Calendar arithmetic goes through the same conversion.
     let a_day_later = date(-9999, 1, 3)
         .at(1, 59, 58, 999_999_999)
-        .to_zoned(TimeZone::UTC)
+        .to_zoned_datetime(TimeZone::UTC)
         .unwrap();
     assert!(a_day_later.checked_sub(Span::new().days(1)).is_err());
 }
