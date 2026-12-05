@@ -174,12 +174,58 @@ fn weekday_modifier<'t, 's: 't, I>()
 where
     I: TokenInput<'t, 's>,
 {
-    choice((
-        word_ci("letzte").to(WeekdayModifier::Last),
-        word_ci("letzten").to(WeekdayModifier::Last),
-        word_ci("nächste").to(WeekdayModifier::Next),
-        word_ci("nächsten").to(WeekdayModifier::Next),
-    ))
+    // Every inflection of the adjective, as one token each, so the table's
+    // order is irrelevant. `diesen Montag` is the counterpart of English
+    // `this Monday`.
+    const FORMS: [([&str; 5], WeekdayModifier); 6] = [
+        (
+            ["letzte", "letzten", "letzter", "letztem", "letztes"],
+            WeekdayModifier::Last,
+        ),
+        (
+            [
+                "vergangene",
+                "vergangenen",
+                "vergangener",
+                "vergangenem",
+                "vergangenes",
+            ],
+            WeekdayModifier::Last,
+        ),
+        (
+            ["nächste", "nächsten", "nächster", "nächstem", "nächstes"],
+            WeekdayModifier::Next,
+        ),
+        (
+            [
+                "naechste",
+                "naechsten",
+                "naechster",
+                "naechstem",
+                "naechstes",
+            ],
+            WeekdayModifier::Next,
+        ),
+        (
+            [
+                "kommende",
+                "kommenden",
+                "kommender",
+                "kommendem",
+                "kommendes",
+            ],
+            WeekdayModifier::Next,
+        ),
+        (
+            ["diese", "diesen", "dieser", "diesem", "dieses"],
+            WeekdayModifier::This,
+        ),
+    ];
+    phrases_ci(
+        FORMS
+            .into_iter()
+            .flat_map(|(words, modifier)| words.map(|word| (word, modifier))),
+    )
 }
 
 fn modified_weekday<'t, 's: 't, I>() -> impl Parser<'t, I, DayReference, ParserError<'t, 's>> + Clone
@@ -212,7 +258,13 @@ where
     // A plain `choice`: the three alternatives start on disjoint words
     // (`heute`/`gestern`/`morgen`, a modifier, a weekday), so none can succeed
     // on a proper prefix of another's match.
-    choice((day_shortcuts(), modified_weekday(), simple_weekday()))
+    // `am Montag`, `am nächsten Montag`: the optional `am` is its own token
+    // and starts nothing else in the German grammar.
+    let weekday_ref = word_ci("am")
+        .then_ignore(space())
+        .or_not()
+        .ignore_then(choice((modified_weekday(), simple_weekday())));
+    choice((day_shortcuts(), weekday_ref))
 }
 
 fn time_digits<'t, 's: 't, I>() -> impl Parser<'t, I, (u8, u8, u8), ParserError<'t, 's>> + Clone
