@@ -6,7 +6,7 @@ use crate::{
     common::{
         ParserError, TokenInput, digit_number, exactly_two_digit_number, four_digit_number,
         iso_datetime, opt_space, phrases_ci, phrases_cs, punct, space, token_stream,
-        two_digit_number, word_ci,
+        two_digit_number, word_ci, word_cs,
     },
     error::rich_errors_to_temps_error_with_empty_hint,
     lexer::lex,
@@ -38,6 +38,7 @@ where
             ("drei", 3),
             ("vier", 4),
             ("fünf", 5),
+            ("fuenf", 5),
             ("sechs", 6),
             ("sieben", 7),
             ("acht", 8),
@@ -70,13 +71,14 @@ const UNIT_NOUNS: [(&str, TimeUnit); 17] = [
 ];
 
 /// The weekday nouns, capitalised as German writes them.
-const WEEKDAY_NOUNS: [(&str, Weekday); 7] = [
+const WEEKDAY_NOUNS: [(&str, Weekday); 8] = [
     ("Montag", Weekday::Monday),
     ("Dienstag", Weekday::Tuesday),
     ("Mittwoch", Weekday::Wednesday),
     ("Donnerstag", Weekday::Thursday),
     ("Freitag", Weekday::Friday),
     ("Samstag", Weekday::Saturday),
+    ("Sonnabend", Weekday::Saturday),
     ("Sonntag", Weekday::Sunday),
 ];
 
@@ -165,6 +167,7 @@ where
         ("gestern", DayReference::Yesterday),
         ("morgen", DayReference::Tomorrow),
         ("übermorgen", DayReference::DayAfterTomorrow),
+        ("uebermorgen", DayReference::DayAfterTomorrow),
         ("vorgestern", DayReference::DayBeforeYesterday),
     ])
 }
@@ -244,77 +247,205 @@ where
     choice((day_shortcuts(), weekday_ref))
 }
 
-fn time_digits<'t, 's: 't, I>() -> impl Parser<'t, I, (u8, u8, u8), ParserError<'t, 's>> + Clone
+/// A clock time on the 24-hour clock: `14:30`, `9:45 Uhr`, `14:30:05`, or a
+/// whole hour, which German only writes with `Uhr`: `15 Uhr`.
+///
+/// Left-factored on the shared hour: what follows it is either `:<mm>`, with
+/// an optional `Uhr` after the minutes, or ` Uhr` directly, so the bare
+/// `15` (no time at all) is rejected rather than guessed at.
+fn clock_time<'t, 's: 't, I>() -> impl Parser<'t, I, Time, ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
+    let uhr = || space().ignore_then(word_ci("uhr"));
     // The hour may drop its leading zero (`9:45 Uhr`); the minute and second
     // are fixed-width, so `14:5` is rejected rather than guessed at.
-    two_digit_number()
-        .then_ignore(punct(':'))
-        .then(exactly_two_digit_number())
+    let minutes = punct(':')
+        .ignore_then(exactly_two_digit_number())
         .then(punct(':').ignore_then(exactly_two_digit_number()).or_not())
-        .validate(|((hour, minute), second), extra, emitter| {
-            let second = second.unwrap_or(0);
+        .then_ignore(uhr().or_not())
+        .map(|(minute, second)| (minute, second.unwrap_or(0)));
+    two_digit_number()
+        .then(choice((minutes, uhr().to((0, 0)))))
+        .validate(|(hour, (minute, second)), extra, emitter| {
             if !time_utils::is_valid_24_hour_time(hour, minute, second) {
                 emitter.emit(Rich::custom(extra.span(), "invalid time"));
             }
-            (hour, minute, second)
-        })
-}
-
-/// The optional `Uhr` that may trail a clock time, as in `14:30 Uhr`.
-fn uhr_suffix<'t, 's: 't, I>() -> impl Parser<'t, I, (), ParserError<'t, 's>> + Clone
-where
-    I: TokenInput<'t, 's>,
-{
-    space().ignore_then(word_ci("uhr")).or_not().ignored()
-}
-
-fn time_expr<'t, 's: 't, I>() -> impl Parser<'t, I, TimeExpression, ParserError<'t, 's>> + Clone
-where
-    I: TokenInput<'t, 's>,
-{
-    time_digits()
-        .then_ignore(uhr_suffix())
-        .map(|(hour, minute, second)| {
-            TimeExpression::Time(Time {
+            Time {
                 hour,
                 minute,
                 second,
                 meridiem: None,
-            })
+            }
         })
 }
 
-/// A day reference, optionally qualified by `um <Uhrzeit>`.
+/// A whole-hour [`Time`].
+fn at_hour(hour: u8) -> Time {
+    Time {
+        hour,
+        minute: 0,
+        second: 0,
+        meridiem: None,
+    }
+}
+
+/// The hour a fraction is counted against: `0`–`23` in digits, or the clock
+/// words `eins`–`zwölf` (`eins`, not the numeral `ein`: `halb eins`).
+fn clock_hour<'t, 's: 't, I>() -> impl Parser<'t, I, u8, ParserError<'t, 's>> + Clone
+where
+    I: TokenInput<'t, 's>,
+{
+    choice((
+        two_digit_number().validate(|hour, extra, emitter| {
+            if hour > 23 {
+                emitter.emit(Rich::custom(extra.span(), "hour must be 0-23"));
+            }
+            hour
+        }),
+        phrases_cs([
+            ("eins", 1u8),
+            ("zwei", 2),
+            ("drei", 3),
+            ("vier", 4),
+            ("fünf", 5),
+            ("fuenf", 5),
+            ("sechs", 6),
+            ("sieben", 7),
+            ("acht", 8),
+            ("neun", 9),
+            ("zehn", 10),
+            ("elf", 11),
+            ("zwölf", 12),
+            ("zwoelf", 12),
+        ]),
+    ))
+    .labelled("Stunde")
+}
+
+/// `halb vier` (3:30 — German counts the half towards the *coming* hour),
+/// `Viertel nach drei` (3:15) and `Viertel vor vier` (3:45); the German
+/// counterparts of English `half past` / `quarter past` / `quarter to`.
+fn fractional_time<'t, 's: 't, I>() -> impl Parser<'t, I, Time, ParserError<'t, 's>> + Clone
+where
+    I: TokenInput<'t, 's>,
+{
+    // The hour before `hour`, wrapping `halb 0` / `Viertel vor 0` to 23.
+    let before = |hour: u8| hour.checked_sub(1).unwrap_or(23);
+    let half = word_ci("halb")
+        .ignore_then(space())
+        .ignore_then(clock_hour())
+        .map(move |hour| (before(hour), 30));
+    // `Viertel` is a noun; `nach`/`vor` diverge on the second token.
+    let quarter = word_cs("Viertel").ignore_then(space()).ignore_then(choice((
+        word_ci("nach")
+            .ignore_then(space())
+            .ignore_then(clock_hour())
+            .map(|hour| (hour, 15)),
+        word_ci("vor")
+            .ignore_then(space())
+            .ignore_then(clock_hour())
+            .map(move |hour| (before(hour), 45)),
+    )));
+    // `clock_hour` has already rejected an hour past 23, which is all that
+    // could make these times invalid.
+    choice((half, quarter)).map(|(hour, minute)| Time {
+        hour,
+        minute,
+        second: 0,
+        meridiem: None,
+    })
+}
+
+/// `Mittag` and `Mitternacht`, the counterparts of English `noon`/`midnight`.
+const NAMED_TIME_NOUNS: [(&str, u8); 2] = [("Mittag", 12), ("Mitternacht", 0)];
+
+fn named_time<'t, 's: 't, I>() -> impl Parser<'t, I, Time, ParserError<'t, 's>> + Clone
+where
+    I: TokenInput<'t, 's>,
+{
+    choice((
+        phrases_cs(NAMED_TIME_NOUNS),
+        miscased_noun(NAMED_TIME_NOUNS),
+    ))
+    .map(at_hour)
+}
+
+/// The parts of the day, at the hours English gives `morning`, `afternoon`,
+/// `evening` and `night`. `Mittag` is here too because German says
+/// `heute Mittag` where English says `today at noon`.
 ///
-/// The left-factored form of `morgen` and `morgen um 15:30`, which used to be
-/// two top-level alternatives sharing the same [`day_reference`] prefix. Under
-/// an ordered `choice` the bare form would commit on `morgen` and leave
-/// `um 15:30` for `end()` to reject.
+/// Capitalised nouns: `heute Morgen` is this morning, while the lower-case
+/// `morgen` is the day adverb "tomorrow", so `heute morgen` is rejected with
+/// the capitalisation hint rather than read either way.
+const PART_OF_DAY_NOUNS: [(&str, u8); 5] = [
+    ("Morgen", 8),
+    ("Mittag", 12),
+    ("Nachmittag", 13),
+    ("Abend", 18),
+    ("Nacht", 20),
+];
+
+fn part_of_day<'t, 's: 't, I>() -> impl Parser<'t, I, Time, ParserError<'t, 's>> + Clone
+where
+    I: TokenInput<'t, 's>,
+{
+    choice((
+        phrases_cs(PART_OF_DAY_NOUNS),
+        // `morgen früh`, `heute früh`: an adverb, so case-insensitive.
+        phrases_ci([("früh", 8), ("frueh", 8)]),
+        miscased_noun(PART_OF_DAY_NOUNS),
+    ))
+    .map(at_hour)
+}
+
+/// A day reference, optionally qualified by `um <Uhrzeit>` or a part of the
+/// day.
+///
+/// The left-factored form of `morgen`, `morgen um 15:30` and `morgen Abend`,
+/// which all share the same [`day_reference`] prefix. Under an ordered
+/// `choice` of siblings the bare form would commit on `morgen` and leave the
+/// rest for `end()` to reject. This is also why `heute Abend` and `morgen
+/// früh` live here and not as standalone rules.
 fn day_expr<'t, 's: 't, I>() -> impl Parser<'t, I, TimeExpression, ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
+    // Every standalone clock time may follow `um`. The alternatives start on
+    // disjoint tokens (a number, `halb`/`Viertel`, `Mittag`/`Mitternacht`).
     let um_time = word_ci("um")
         .ignore_then(space())
-        .ignore_then(time_digits().labelled("Uhrzeit"))
-        .then_ignore(uhr_suffix());
+        .ignore_then(choice((clock_time(), fractional_time(), named_time())).labelled("Uhrzeit"));
 
     day_reference()
-        .then(space().ignore_then(um_time).or_not())
+        .then(
+            space()
+                .ignore_then(choice((um_time, part_of_day())))
+                .or_not(),
+        )
         .map(|(day, time)| match time {
-            Some((hour, minute, second)) => TimeExpression::DayTime(DayTime {
-                day,
-                time: Time {
-                    hour,
-                    minute,
-                    second,
-                    meridiem: None,
-                },
-            }),
+            Some(time) => TimeExpression::DayTime(DayTime { day, time }),
             None => TimeExpression::Day(day),
+        })
+}
+
+/// `später` / `später heute`, mirroring English `later` / `later today`.
+///
+/// Left-factored on the shared `später`, so the bare form cannot shadow the
+/// extended one.
+fn later_expr<'t, 's: 't, I>() -> impl Parser<'t, I, TimeExpression, ParserError<'t, 's>> + Clone
+where
+    I: TokenInput<'t, 's>,
+{
+    phrases_ci([("später", ()), ("spaeter", ())])
+        .ignore_then(space().ignore_then(word_ci("heute")).or_not())
+        .map(|today| match today {
+            Some(()) => TimeExpression::LaterToday,
+            None => TimeExpression::Relative(RelativeTime {
+                amount: 2,
+                unit: TimeUnit::Hour,
+                direction: Direction::Future,
+            }),
         })
 }
 
@@ -393,9 +524,16 @@ where
         date_format().labelled("Datum (TT.MM.JJJJ)"),
         day_expr().labelled("Tagesangabe, optional mit Uhrzeit"),
         now_expr().labelled("`jetzt`"),
-        time_expr().labelled("Uhrzeit"),
+        clock_time().map(TimeExpression::Time).labelled("Uhrzeit"),
+        fractional_time()
+            .map(TimeExpression::Time)
+            .labelled("`halb`/`Viertel nach`/`Viertel vor`"),
+        named_time()
+            .map(TimeExpression::Time)
+            .labelled("`Mittag`/`Mitternacht`"),
         relative_past().labelled("`vor <n> <Einheit>`"),
         relative_future().labelled("`in <n> <Einheit>`"),
+        later_expr().labelled("`später`/`später heute`"),
     ))
     .padded_by(opt_space())
     .then_ignore(end())
@@ -461,15 +599,48 @@ mod tests {
             );
         }
 
-        // The optional `Uhr` is the same pattern one level down.
         for (input, expected) in [
-            ("14:30", TimeExpression::Time(at(14, 30))),
-            ("14:30 Uhr", TimeExpression::Time(at(14, 30))),
+            ("heute", Day(DayReference::Today)),
+            ("heute Abend", with(DayReference::Today, at(18, 0))),
+            ("morgen früh", with(Tomorrow, at(8, 0))),
+            ("morgen um halb vier", with(Tomorrow, at(3, 30))),
+            ("morgen um Mitternacht", with(Tomorrow, at(0, 0))),
         ] {
             assert_eq!(
-                run!(input, time_expr()),
+                run!(input, day_expr()),
                 Some(expected),
-                "time_expr on {input:?}"
+                "day_expr on {input:?}"
+            );
+        }
+
+        // The hour is shared by `14:30`, `14:30 Uhr` and `14 Uhr`.
+        for (input, expected) in [
+            ("14:30", at(14, 30)),
+            ("14:30 Uhr", at(14, 30)),
+            ("14 Uhr", at(14, 0)),
+        ] {
+            assert_eq!(
+                run!(input, clock_time()),
+                Some(expected),
+                "clock_time on {input:?}"
+            );
+        }
+
+        for (input, expected) in [
+            (
+                "später",
+                TimeExpression::Relative(RelativeTime {
+                    amount: 2,
+                    unit: TimeUnit::Hour,
+                    direction: Direction::Future,
+                }),
+            ),
+            ("später heute", TimeExpression::LaterToday),
+        ] {
+            assert_eq!(
+                run!(input, later_expr()),
+                Some(expected),
+                "later_expr on {input:?}"
             );
         }
     }

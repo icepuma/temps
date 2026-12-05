@@ -80,7 +80,10 @@ pub enum TimeExpression {
     Absolute(AbsoluteTime),
     /// A day reference (e.g., "tomorrow", "next Monday")
     Day(DayReference),
-    /// A time of day (e.g., "3:30 pm", "14:30")
+    /// A time of day (e.g., "3:30 pm", "14:30", "noon").
+    ///
+    /// Resolves to its next occurrence: today if that instant has not passed
+    /// yet, otherwise tomorrow. Say "today at 9:00" to mean today regardless.
     Time(Time),
     /// A calendar date (e.g., "15/03/2024", "31-12-2025")
     Date(StandardDate),
@@ -1195,7 +1198,19 @@ pub mod common {
     where
         I: TokenInput<'t, 's>,
     {
-        let mut tokens = lex(target).into_iter().map(|(token, _)| token);
+        lexed_phrase(target, lex(target), case)
+    }
+
+    /// Match `tokens`, the result of `lex(target)`, in sequence.
+    fn lexed_phrase<'t, 's: 't, I>(
+        target: &'static str,
+        tokens: Vec<(Token<'static>, SimpleSpan)>,
+        case: Case,
+    ) -> BoxedParser<'t, 's, I, ()>
+    where
+        I: TokenInput<'t, 's>,
+    {
+        let mut tokens = tokens.into_iter().map(|(token, _)| token);
         let first = tokens.next().expect("phrase must be non-empty");
         let mut parser = pattern_token(first, case);
         for token in tokens {
@@ -1212,18 +1227,33 @@ pub mod common {
         I: TokenInput<'t, 's>,
         T: Clone + 't,
     {
-        let mut pairs: Vec<(&'static str, T)> = pairs.into_iter().collect();
         // Most tokens first; character count breaks ties so the ordering is
-        // total and deterministic.
-        pairs.sort_by_key(|(phrase, _)| {
-            std::cmp::Reverse((lex(phrase).len(), phrase.chars().count()))
-        });
+        // total and deterministic. Each phrase is lexed, and its key computed,
+        // once per entry rather than once per comparison: this runs on every
+        // `parse` call, and lexing inside the sort key used to be over half of
+        // a parse's cost.
+        let mut pairs: Vec<_> = pairs
+            .into_iter()
+            .map(|(phrase, value)| {
+                let tokens = lex(phrase);
+                let key = std::cmp::Reverse((tokens.len(), phrase.chars().count()));
+                (key, phrase, tokens, value)
+            })
+            .collect();
+        pairs.sort_by_key(|(key, ..)| *key);
 
-        let mut pairs = pairs.into_iter();
-        let (first_phrase, first_value) = pairs.next().expect("phrase set must be non-empty");
-        let mut parser = phrase(first_phrase, case).to(first_value).boxed();
-        for (pattern, value) in pairs {
-            parser = parser.or(phrase(pattern, case).to(value)).boxed();
+        let mut pairs = pairs
+            .into_iter()
+            .map(|(_, phrase, tokens, value)| (phrase, tokens, value));
+        let (first_phrase, first_tokens, first_value) =
+            pairs.next().expect("phrase set must be non-empty");
+        let mut parser = lexed_phrase(first_phrase, first_tokens, case)
+            .to(first_value)
+            .boxed();
+        for (pattern, tokens, value) in pairs {
+            parser = parser
+                .or(lexed_phrase(pattern, tokens, case).to(value))
+                .boxed();
         }
         parser
     }
@@ -1715,9 +1745,13 @@ pub mod language {
 /// - Days: "heute", "gestern", "morgen", "übermorgen", "Montag",
 ///   "nächsten Montag", "letzten Freitag", "diesen Mittwoch", "am kommenden
 ///   Dienstag"
-/// - Times (24-hour): "14:30", "9:45 Uhr"
+/// - Times (24-hour): "14:30", "9:45 Uhr", "15 Uhr", "Mittag", "Mitternacht",
+///   "halb vier" (3:30), "Viertel nach drei", "Viertel vor vier"
 /// - Dates: "15.03.2024"
-/// - Combined: "morgen um 14:30", "nächsten Montag um 21:00 Uhr"
+/// - Combined: "morgen um 14:30", "nächsten Montag um 21:00 Uhr",
+///   "morgen um 15 Uhr", "morgen um halb vier", "morgen um Mitternacht",
+///   "heute Abend", "heute Nacht", "morgen früh"
+/// - Vague: "später", "später heute"
 ///
 /// ## ISO 8601 (both languages)
 /// - "2024-01-15"

@@ -222,3 +222,156 @@ fn weekday_modifiers_accept_every_inflection_and_an_optional_am() {
     assert!(temps_core::parse("am morgen", temps_core::Language::German).is_err());
     assert!(temps_core::parse("dieses Montag", temps_core::Language::German).is_err());
 }
+
+// ===== Clock times, parts of the day and `später` =====
+//
+// Each German form must produce exactly the `TimeExpression` its English
+// counterpart does, so the expectations below are written as the English
+// phrase rather than as a hand-built value.
+
+fn en(input: &str) -> TimeExpression {
+    parse(input, Language::English).unwrap_or_else(|e| panic!("failed to parse {input:?}: {e}"))
+}
+
+fn at(hour: u8, minute: u8) -> Time {
+    Time {
+        hour,
+        minute,
+        second: 0,
+        meridiem: None,
+    }
+}
+
+#[test]
+fn german_forms_mean_what_their_english_counterparts_mean() {
+    for (german, english) in [
+        // Named times, standalone and after `um`.
+        ("Mittag", "noon"),
+        ("Mitternacht", "midnight"),
+        ("morgen um Mittag", "tomorrow at noon"),
+        ("morgen um Mitternacht", "tomorrow at midnight"),
+        // Parts of the day are tails of the day rule, for any day.
+        ("heute Morgen", "this morning"),
+        ("heute früh", "this morning"),
+        ("heute Mittag", "today at noon"),
+        ("heute Nachmittag", "this afternoon"),
+        ("heute Abend", "this evening"),
+        ("heute Nacht", "tonight"),
+        ("morgen früh", "tomorrow morning"),
+        ("morgen frueh", "tomorrow morning"),
+        ("morgen Abend", "tomorrow evening"),
+        ("Freitag Abend", "friday evening"),
+        // Fractions of the hour; `halb vier` is half past *three*.
+        ("halb vier", "half past 3"),
+        ("halb 4", "half past 3"),
+        ("halb eins", "half past 0"),
+        ("halb 0", "half past 23"),
+        ("Viertel nach drei", "quarter past 3"),
+        ("Viertel nach 15", "quarter past 15"),
+        ("Viertel vor vier", "quarter to 4"),
+        ("Viertel vor 0", "quarter to 0"),
+        ("Viertel vor zwölf", "quarter to 12"),
+        ("Viertel vor zwoelf", "quarter to 12"),
+        ("morgen um halb vier", "tomorrow at half past 3"),
+        ("Montag um Viertel nach 9", "Monday at quarter past 9"),
+        // `später`.
+        ("später", "later"),
+        ("spaeter", "later"),
+        ("später heute", "later today"),
+        ("Später heute", "later today"),
+        // Alternate spellings.
+        ("uebermorgen", "the day after tomorrow"),
+        ("Uebermorgen um 08:00", "the day after tomorrow at 08:00"),
+        ("Sonnabend", "Saturday"),
+        ("nächsten Sonnabend", "next Saturday"),
+        ("in fuenf Tagen", "in 5 days"),
+    ] {
+        assert_eq!(parse_de(german), en(english), "{german:?} vs {english:?}");
+    }
+}
+
+/// English has no 24-hour whole-hour form; `15 Uhr` is the German way of
+/// writing what English writes `3 pm`, so it gets the plain 24-hour value.
+#[test]
+fn a_whole_hour_takes_uhr() {
+    for (input, expected) in [
+        ("15 Uhr", TimeExpression::Time(at(15, 0))),
+        ("0 Uhr", TimeExpression::Time(at(0, 0))),
+        ("9 uhr", TimeExpression::Time(at(9, 0))),
+        (
+            "morgen um 15 Uhr",
+            TimeExpression::DayTime(DayTime {
+                day: DayReference::Tomorrow,
+                time: at(15, 0),
+            }),
+        ),
+        (
+            "heute um 9 Uhr",
+            TimeExpression::DayTime(DayTime {
+                day: DayReference::Today,
+                time: at(9, 0),
+            }),
+        ),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn malformed_clock_and_day_part_forms_are_rejected() {
+    for input in [
+        // The hour is 0-23, with or without minutes.
+        "24 Uhr",
+        "morgen um 24 Uhr",
+        "halb 24",
+        "Viertel nach 24",
+        // A bare number is not a time, after `um` or not.
+        "15",
+        "morgen um 15",
+        // Fractions take no `Uhr`, and the clock word is `eins`, not `ein`.
+        "halb vier Uhr",
+        "halb ein",
+        // `Viertel` is a noun and number words are lower-case.
+        "viertel nach drei",
+        "halb Vier",
+        // Neither `halb` nor `Viertel` counts towards a named time.
+        "halb Mittag",
+        // A part of the day needs a day; `Mitternacht` is not one.
+        "Abend",
+        "heute Mitternacht",
+        "später morgen",
+    ] {
+        assert!(
+            parse(input, Language::German).is_err(),
+            "{input:?} must not parse"
+        );
+    }
+}
+
+/// `heute morgen` (old spelling) is ambiguous between "this morning" and
+/// nonsense "today tomorrow"; like any miscased noun it is rejected with the
+/// spelling that parses.
+#[test]
+fn a_miscased_part_of_day_names_the_capitalised_noun() {
+    for (input, noun) in [
+        ("heute morgen", "Morgen"),
+        ("heute abend", "Abend"),
+        ("mitternacht", "Mitternacht"),
+        ("sonnabend", "Sonnabend"),
+    ] {
+        match parse(input, Language::German) {
+            Err(temps_core::TempsError::ParseError { message, .. }) => assert!(
+                message.contains(&format!("write `{noun}`")),
+                "{input:?}: {message}"
+            ),
+            other => panic!("{input:?} must not parse, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn the_english_parser_does_not_learn_the_clock_words() {
+    for input in ["15 Uhr", "halb vier", "später", "Mittag", "Sonnabend"] {
+        assert!(parse(input, Language::English).is_err(), "{input:?}");
+    }
+}
