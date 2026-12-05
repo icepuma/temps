@@ -32,6 +32,7 @@ use thiserror::Error;
 /// This enum represents all possible errors that can occur during
 /// parsing and time calculation operations.
 #[derive(Error, Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum TempsError {
     /// Error that occurs during parsing of time expressions.
     ///

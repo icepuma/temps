@@ -70,6 +70,7 @@ pub use error::{Result, TempsError};
 /// // "tomorrow at 3:30 pm" -> TimeExpression::DayTime(...)
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum TimeExpression {
     /// The current moment in time (e.g., "now", "jetzt")
     Now,
@@ -210,6 +211,7 @@ pub struct AbsoluteTime {
 /// let half_hour_west = Timezone::Offset { total_minutes: -30 };
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum Timezone {
     /// UTC timezone (represented as "Z" in ISO format)
     Utc,
@@ -247,6 +249,7 @@ pub enum Timezone {
 /// };
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum DayReference {
     /// Today's date
     Today,
@@ -370,6 +373,7 @@ pub struct DayTime {
 /// // "1 week", "6 months", "2 years"
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum TimeUnit {
     Second,
     Minute,
@@ -422,6 +426,7 @@ pub enum Weekday {
 /// // "Monday" (no modifier) -> finds the next occurrence
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum WeekdayModifier {
     Last,
     Next,
@@ -455,6 +460,7 @@ pub enum Meridiem {
 /// let expr = parse("in 5 Minuten", Language::German);
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum Language {
     English,
     German,

@@ -133,7 +133,7 @@ use temps::chrono::{parse, Language, TimeExpression};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let expr = parse("in 3 hours", Language::English)?;
-    match expr {
+    match &expr {
         TimeExpression::Relative(rel) => println!("{} {:?} {:?}", rel.amount, rel.unit, rel.direction),
         TimeExpression::Absolute(abs) => println!("ISO date: {:04}-{:02}-{:02}", abs.year, abs.month, abs.day),
         TimeExpression::Now => println!("Right now!"),
@@ -142,6 +142,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         TimeExpression::DayTime(dt) => println!("Day + time: {:?} at {:02}:{:02}", dt.day, dt.time.hour, dt.time.minute),
         TimeExpression::Date(date) => println!("Date: {:02}/{:02}/{:04}", date.day, date.month, date.year),
         TimeExpression::LaterToday => println!("Later today"),
+        // `TimeExpression` is `#[non_exhaustive]`: later releases may add variants.
+        _ => println!("Something newer: {:?}", expr),
     }
     Ok(())
 }

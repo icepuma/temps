@@ -234,6 +234,14 @@ const ERR_DAY_MIDNIGHT_OUT_OF_RANGE: &str =
 const ERR_DAY_TIME_OUT_OF_RANGE: &str =
     "The time on the requested day is outside the supported range";
 
+/// The error for a temps-core variant this backend does not handle. The temps
+/// crates pin each other to one exact version, so this cannot happen in
+/// practice; the enums are `#[non_exhaustive]` and the backend must still
+/// answer something.
+fn unsupported(what: &impl std::fmt::Debug) -> TempsError {
+    TempsError::unsupported_operation(format!("{what:?}"))
+}
+
 /// The civil date `day_ref` names, counted in calendar days from `now`'s local
 /// date.
 ///
@@ -267,6 +275,7 @@ fn day_reference_date(now: &ZonedDateTime, day_ref: DayReference) -> Result<jiff
                 "weekday",
             )
         }
+        other => return Err(unsupported(&other)),
     };
 
     today.checked_add(Span::new().days(days)).map_err(|e| {
@@ -308,6 +317,7 @@ impl TimeParser for JiffProvider {
                     TimeUnit::Week => Span::new().try_weeks(rel.amount),
                     TimeUnit::Month => Span::new().try_months(rel.amount),
                     TimeUnit::Year => Span::new().try_years(rel.amount),
+                    other => return Err(unsupported(&other)),
                 }
                 .map_err(|_| TempsError::arithmetic_overflow(ERR_AMOUNT_OUT_OF_RANGE))?;
 
@@ -420,6 +430,7 @@ impl TimeParser for JiffProvider {
                                     )
                                 })
                         }
+                        Some(other) => Err(unsupported(other)),
                         None => {
                             // No timezone specified: the pinned zone, else the system one
                             datetime.to_zoned_datetime(self.zone()).map_err(|e| {
@@ -572,6 +583,7 @@ impl TimeParser for JiffProvider {
                         TempsError::backend_error(format!("Failed to create date: {e}"), "jiff")
                     })
             }
+            other => Err(unsupported(&other)),
         }
     }
 }
