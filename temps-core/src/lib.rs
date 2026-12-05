@@ -100,6 +100,13 @@ pub enum TimeExpression {
 
 /// Represents a time relative to the current moment.
 ///
+/// Day, week, month and year amounts move the local calendar date and keep
+/// the wall-clock time; a result that a daylight-saving gap skips moves
+/// forward by the gap's width, as in both backends. Where a zone skipped a
+/// whole calendar day (`Pacific/Apia` on 2011-12-30), that forward shift can
+/// make `1 day ago` land on now and `yesterday` on today; both backends agree
+/// on this.
+///
 /// # Examples
 ///
 /// ```
@@ -1684,7 +1691,8 @@ pub mod language {
 /// # Supported Formats
 ///
 /// Each language has its own grammar; a format listed for one language is a
-/// parse error in the other. Only ISO 8601 is shared.
+/// parse error in the other. Only ISO 8601 and bare 24-hour times (`14:30`)
+/// are shared.
 ///
 /// ## English
 /// - Relative: "in 5 minutes", "5 minutes ago", "an hour ago", "in a week",
@@ -1699,7 +1707,8 @@ pub mod language {
 /// ## German
 /// - Relative: "in 5 Minuten", "vor 2 Stunden", "in einer Woche"
 /// - Days: "heute", "gestern", "morgen", "übermorgen", "Montag",
-///   "nächsten Montag", "letzten Freitag"
+///   "nächsten Montag", "letzten Freitag", "diesen Mittwoch", "am kommenden
+///   Dienstag"
 /// - Times (24-hour): "14:30", "9:45 Uhr"
 /// - Dates: "15.03.2024"
 /// - Combined: "morgen um 14:30", "nächsten Montag um 21:00 Uhr"

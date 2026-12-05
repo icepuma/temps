@@ -138,10 +138,14 @@ fn main() {
     println!("\n6. Standard Date Formats:");
     println!("-------------------------");
 
-    let date_examples = vec!["25/12/2024", "12/25/2024", "31.12.2024"];
+    let date_examples = [
+        ("25/12/2024", Language::English),
+        ("31-12-2024", Language::English),
+        ("31.12.2024", Language::German),
+    ];
 
-    for expr in date_examples {
-        match parse_to_zoned(expr, Language::English) {
+    for (expr, language) in date_examples {
+        match parse_to_zoned(expr, language) {
             Ok(dt) => {
                 println!("  '{}' => {}", expr, dt.date());
             }
@@ -263,7 +267,7 @@ fn main() {
 
     match parse_to_zoned("2024-12-25T15:30:00+05:30", Language::English) {
         Ok(dt) => {
-            println!("  Original time: {dt}");
+            println!("  As local time: {dt}");
 
             // Convert to different timezones using jiff's timezone support
             use jiff::tz::TimeZone;
