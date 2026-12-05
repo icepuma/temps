@@ -619,8 +619,9 @@ fn a_day_reference_can_be_combined_with_a_time() {
 
 // ===== Times of day =====
 
+/// A bare time is its next occurrence: today if not yet passed, else tomorrow.
 #[test]
-fn times_resolve_on_the_pinned_day() {
+fn times_resolve_to_their_next_occurrence() {
     let base = quiet_instant();
     let provider = ChronoProvider::at(base);
 
@@ -637,7 +638,13 @@ fn times_resolve_on_the_pinned_day() {
 
     for (input, hour, minute) in cases {
         let result = resolve(&provider, input, Language::English);
-        assert_eq!(result.date_naive(), base.date_naive(), "{input:?}");
+        let day = if (hour, minute) >= (base.hour(), base.minute()) {
+            base.date_naive()
+        } else {
+            base.date_naive().succ_opt().unwrap()
+        };
+        assert_eq!(result.date_naive(), day, "{input:?}");
+        assert!(result >= base, "{input:?} is in the past");
         assert_eq!(
             (result.hour(), result.minute()),
             (hour, minute),

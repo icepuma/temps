@@ -556,8 +556,20 @@ impl TimeParser for ChronoProvider {
                 resolve_local(date.and_time(NaiveTime::MIN))
             }
             TimeExpression::Time(time) => {
-                let wall = wall_time(&time)?;
-                resolve_local(self.local_now()?.date_naive().and_time(wall))
+                // A bare time means its next occurrence: today if it has not
+                // passed yet, otherwise tomorrow.
+                let today = (|| -> Result<Self::DateTime> {
+                    let wall = wall_time(&time)?;
+                    resolve_local(self.local_now()?.date_naive().and_time(wall))
+                })()?;
+                if today >= self.local_now()? {
+                    Ok(today)
+                } else {
+                    self.parse_expression(TimeExpression::DayTime(temps_core::DayTime {
+                        day: DayReference::Tomorrow,
+                        time,
+                    }))
+                }
             }
             TimeExpression::DayTime(day_time) => {
                 // Only the requested wall time is resolved to an instant. Going

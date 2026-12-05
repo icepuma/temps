@@ -94,7 +94,8 @@ use temps_core::{
 /// when the day's midnight is in range and only the time is not: pinned at
 /// `9999-12-30T12:00Z`, `today at 22:00:01` is a
 /// `TempsError::DateCalculationError`, while the bare time `22:00:01` is a
-/// `TempsError::BackendError`.
+/// `TempsError::BackendError`. A bare time already past today rolls over to
+/// tomorrow, and fails like `tomorrow at …` when tomorrow is out of range.
 ///
 /// `later today` resolves at the upper edge, too. On a day whose next midnight
 /// jiff cannot represent (all of `9999-12-30` in UTC, `9999-12-31` in
@@ -462,27 +463,39 @@ impl TimeParser for JiffProvider {
                     })
             }
             TimeExpression::Time(time) => {
-                let now = self.now();
-                let date = now.date();
+                // A bare time means its next occurrence: today if it has not
+                // passed yet, otherwise tomorrow.
+                let today = (|| -> Result<Self::DateTime> {
+                    let now = self.now();
+                    let date = now.date();
 
-                if !is_valid_time(time.hour, time.minute, time.second, time.meridiem) {
-                    return Err(TempsError::invalid_time(
-                        time.hour,
-                        time.minute,
-                        time.second,
-                    ));
+                    if !is_valid_time(time.hour, time.minute, time.second, time.meridiem) {
+                        return Err(TempsError::invalid_time(
+                            time.hour,
+                            time.minute,
+                            time.second,
+                        ));
+                    }
+
+                    let hour = convert_12_to_24_hour(time.hour, time.meridiem.as_ref());
+
+                    let (hour, minute, second, nanosecond) =
+                        jiff_time_components(hour, time.minute, time.second, 0)?;
+
+                    date.at(hour, minute, second, nanosecond)
+                        .to_zoned_datetime(now.time_zone().clone())
+                        .map_err(|e| {
+                            TempsError::backend_error(format!("Failed to create time: {e}"), "jiff")
+                        })
+                })()?;
+                if today >= self.now() {
+                    Ok(today)
+                } else {
+                    self.parse_expression(TimeExpression::DayTime(temps_core::DayTime {
+                        day: DayReference::Tomorrow,
+                        time,
+                    }))
                 }
-
-                let hour = convert_12_to_24_hour(time.hour, time.meridiem.as_ref());
-
-                let (hour, minute, second, nanosecond) =
-                    jiff_time_components(hour, time.minute, time.second, 0)?;
-
-                date.at(hour, minute, second, nanosecond)
-                    .to_zoned_datetime(now.time_zone().clone())
-                    .map_err(|e| {
-                        TempsError::backend_error(format!("Failed to create time: {e}"), "jiff")
-                    })
             }
             TimeExpression::DayTime(day_time) => {
                 // Only the requested wall time is converted to an instant. Going
