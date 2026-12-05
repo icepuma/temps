@@ -685,13 +685,26 @@ impl Excerpt {
 
 /// `c`, or U+FFFD REPLACEMENT CHARACTER if echoing it could act on a terminal
 /// or reorder the text around it: a C0 or C1 control or DEL (an escape
-/// sequence can set a window title or clear the screen), or a bidi embedding,
-/// override or isolate (U+202A..=U+202E, U+2066..=U+2069), which can make a
-/// logged message read differently from what it contains. Tab and the line
+/// sequence can set a window title or clear the screen), a bidi embedding,
+/// override, isolate or mark (U+202A..=U+202E, U+2066..=U+2069, U+061C,
+/// U+200E, U+200F), which can make a logged message read differently from what
+/// it contains, or an invisible format character (zero-width space and
+/// joiners, word joiner, BOM, soft hyphen), which would leave the caret under
+/// nothing visible. Tab and the line
 /// terminators are kept: ariadne lays lines out by them.
 fn visible(c: char) -> char {
     let unsafe_control = c.is_control() && c != '\t' && !LINE_TERMINATORS.contains(&c);
-    let bidi = matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    let bidi = matches!(
+        c,
+        '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{061C}'
+            | '\u{00AD}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{FEFF}'
+    );
     if unsafe_control || bidi {
         '\u{FFFD}'
     } else {

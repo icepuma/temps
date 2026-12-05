@@ -1137,6 +1137,18 @@ fn control_characters_in_the_input_are_not_echoed_raw() {
     }
     assert!(rendered.contains("\u{fffd}]0;pwned\u{fffd}\u{fffd}[2J\u{fffd}now"));
     assert!(rendered.contains("found `\u{fffd}`"), "{rendered}");
+    for invisible in [
+        '\u{feff}', '\u{200b}', '\u{200d}', '\u{200f}', '\u{61c}', '\u{ad}',
+    ] {
+        let input = format!("a{invisible}b x");
+        let rendered = parse(&input, Language::English)
+            .expect_err("not a time expression")
+            .to_string();
+        assert!(
+            !rendered.contains(invisible),
+            "{invisible:?} echoed raw:\n{rendered}"
+        );
+    }
     match err {
         TempsError::ParseError {
             input: stored,
