@@ -227,6 +227,14 @@ fn resolve_gap(naive: NaiveDateTime) -> Result<DateTime<Local>> {
     Ok(Utc.from_utc_datetime(&utc).with_timezone(&Local))
 }
 
+/// The error for a temps-core variant this backend does not handle. The temps
+/// crates pin each other to one exact version, so this cannot happen in
+/// practice; the enums are `#[non_exhaustive]` and the backend must still
+/// answer something.
+fn unsupported(what: &impl std::fmt::Debug) -> TempsError {
+    TempsError::unsupported_operation(format!("{what:?}"))
+}
+
 /// The civil date `day_ref` names, counted in calendar days from `today`.
 ///
 /// Only the date is computed; turning it into an instant is left to the
@@ -255,6 +263,7 @@ fn day_reference_date(today: NaiveDate, day_ref: DayReference) -> Result<NaiveDa
             let target_offset = i64::from(target_weekday.num_days_from_monday());
             calculate_weekday_offset(current_offset, target_offset, modifier)
         }
+        other => return Err(unsupported(&other)),
     };
 
     let step = Days::new(days.unsigned_abs());
@@ -526,6 +535,7 @@ impl TimeParser for ChronoProvider {
                                 .ok_or_else(|| TempsError::ambiguous_time(ERR_AMBIGUOUS_TIME))?
                                 .with_timezone(&Local)
                         }
+                        Some(other) => return Err(unsupported(other)),
                         None => {
                             // No timezone specified, treat as local time
                             resolve_local(naive_dt)?
@@ -588,6 +598,7 @@ impl TimeParser for ChronoProvider {
                     .ok_or_else(|| TempsError::date_calculation(ERR_MIDNIGHT_FAILED))
                     .and_then(resolve_local)
             }
+            other => Err(unsupported(&other)),
         }
     }
 }
