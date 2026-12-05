@@ -1691,8 +1691,8 @@ pub mod language {
 /// # Supported Formats
 ///
 /// Each language has its own grammar; a format listed for one language is a
-/// parse error in the other. Only ISO 8601 and bare 24-hour times (`14:30`)
-/// are shared.
+/// parse error in the other, except that ISO 8601, bare 24-hour times
+/// (`14:30`) and the `min` abbreviation (`in 5 min`) work in both.
 ///
 /// ## English
 /// - Relative: "in 5 minutes", "5 minutes ago", "an hour ago", "in a week",

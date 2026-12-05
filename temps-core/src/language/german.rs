@@ -170,62 +170,42 @@ where
 }
 
 fn weekday_modifier<'t, 's: 't, I>()
--> impl Parser<'t, I, WeekdayModifier, ParserError<'t, 's>> + Clone
+-> impl Parser<'t, I, Option<WeekdayModifier>, ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
-    // Every inflection of the adjective, as one token each, so the table's
-    // order is irrelevant. `diesen Montag` is the counterpart of English
-    // `this Monday`.
-    const FORMS: [([&str; 5], WeekdayModifier); 6] = [
+    // The inflections a masculine weekday can take, one token each, so the
+    // table's order is irrelevant. `diesen Montag` means the coming Monday,
+    // like English `this Monday`, so it carries no modifier.
+    const FORMS: [([&str; 4], Option<WeekdayModifier>); 6] = [
         (
-            ["letzte", "letzten", "letzter", "letztem", "letztes"],
-            WeekdayModifier::Last,
+            ["letzte", "letzten", "letzter", "letztem"],
+            Some(WeekdayModifier::Last),
         ),
         (
-            [
-                "vergangene",
-                "vergangenen",
-                "vergangener",
-                "vergangenem",
-                "vergangenes",
-            ],
-            WeekdayModifier::Last,
+            ["vergangene", "vergangenen", "vergangener", "vergangenem"],
+            Some(WeekdayModifier::Last),
         ),
         (
-            ["nächste", "nächsten", "nächster", "nächstem", "nächstes"],
-            WeekdayModifier::Next,
+            ["nächste", "nächsten", "nächster", "nächstem"],
+            Some(WeekdayModifier::Next),
         ),
         (
-            [
-                "naechste",
-                "naechsten",
-                "naechster",
-                "naechstem",
-                "naechstes",
-            ],
-            WeekdayModifier::Next,
+            ["naechste", "naechsten", "naechster", "naechstem"],
+            Some(WeekdayModifier::Next),
         ),
         (
-            [
-                "kommende",
-                "kommenden",
-                "kommender",
-                "kommendem",
-                "kommendes",
-            ],
-            WeekdayModifier::Next,
+            ["kommende", "kommenden", "kommender", "kommendem"],
+            Some(WeekdayModifier::Next),
         ),
-        (
-            ["diese", "diesen", "dieser", "diesem", "dieses"],
-            WeekdayModifier::This,
-        ),
+        (["diese", "diesen", "dieser", "diesem"], None),
     ];
     phrases_ci(
         FORMS
             .into_iter()
             .flat_map(|(words, modifier)| words.map(|word| (word, modifier))),
     )
+    .labelled("nächsten/letzten/diesen")
 }
 
 fn modified_weekday<'t, 's: 't, I>() -> impl Parser<'t, I, DayReference, ParserError<'t, 's>> + Clone
@@ -235,10 +215,7 @@ where
     weekday_modifier()
         .then_ignore(space())
         .then(weekday())
-        .map(|(modifier, day)| DayReference::Weekday {
-            day,
-            modifier: Some(modifier),
-        })
+        .map(|(modifier, day)| DayReference::Weekday { day, modifier })
 }
 
 fn simple_weekday<'t, 's: 't, I>() -> impl Parser<'t, I, DayReference, ParserError<'t, 's>> + Clone
@@ -255,9 +232,9 @@ fn day_reference<'t, 's: 't, I>() -> impl Parser<'t, I, DayReference, ParserErro
 where
     I: TokenInput<'t, 's>,
 {
-    // A plain `choice`: the three alternatives start on disjoint words
-    // (`heute`/`gestern`/`morgen`, a modifier, a weekday), so none can succeed
-    // on a proper prefix of another's match.
+    // Plain `choice`s: the alternatives start on disjoint words
+    // (`heute`/`gestern`/`morgen`, `am`, a modifier, a weekday), so none can
+    // succeed on a proper prefix of another's match.
     // `am Montag`, `am nächsten Montag`: the optional `am` is its own token
     // and starts nothing else in the German grammar.
     let weekday_ref = word_ci("am")
