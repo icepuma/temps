@@ -199,3 +199,25 @@ fn another_combining_mark_is_a_different_word() {
         other => panic!("{input:?} must not parse, got {other:?}"),
     }
 }
+
+#[test]
+fn weekday_modifiers_accept_every_inflection_and_an_optional_am() {
+    use temps_core::{Weekday, WeekdayModifier};
+    let monday = |modifier| DayReference::Weekday {
+        day: Weekday::Monday,
+        modifier,
+    };
+    for (input, modifier) in [
+        ("nächster Montag", Some(WeekdayModifier::Next)),
+        ("naechsten Montag", Some(WeekdayModifier::Next)),
+        ("kommenden Montag", Some(WeekdayModifier::Next)),
+        ("letzter Montag", Some(WeekdayModifier::Last)),
+        ("vergangenen Montag", Some(WeekdayModifier::Last)),
+        ("diesen Montag", Some(WeekdayModifier::This)),
+        ("am Montag", None),
+        ("am nächsten Montag", Some(WeekdayModifier::Next)),
+    ] {
+        assert_eq!(day(input), monday(modifier), "{input:?}");
+    }
+    assert!(temps_core::parse("am morgen", temps_core::Language::German).is_err());
+}
