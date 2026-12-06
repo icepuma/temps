@@ -1756,5 +1756,17 @@ mod zone_pinned {
             resolve(&early, "heute um halb acht", Language::German).naive_local(),
             civil(2026, 12, 6, 7, 30)
         );
+        // 00:30: `heute Nacht um 1 Uhr` is half an hour away, not tomorrow night.
+        let after_midnight = ChronoProvider::at(instant_at_utc(2026, 12, 5, 23, 30));
+        assert_eq!(
+            resolve(&after_midnight, "heute Nacht um 1 Uhr", Language::German).naive_local(),
+            civil(2026, 12, 6, 1, 0)
+        );
+        // The second 02:15 of the fall-back night (01:15 UTC): the second 02:30 is ahead.
+        let fold = ChronoProvider::at(instant_at_utc(2026, 10, 25, 1, 15));
+        for input in ["um 2:30", "halb drei", "heute um halb drei"] {
+            let resolved = resolve(&fold, input, Language::German);
+            assert_eq!(resolved, instant_at_utc(2026, 10, 25, 1, 30), "{input:?}");
+        }
     }
 }

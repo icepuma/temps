@@ -970,10 +970,10 @@ fn a_part_of_the_day_takes_a_clock_time_and_reads_it() {
         ("heute Vormittag um 12 Uhr", on(Today, at(12, 0))),
         ("heute Nacht um 11 Uhr", on(Today, at(23, 0))),
         // After midnight, the night has moved on to the next day.
-        ("heute Nacht um 1 Uhr", on(Tomorrow, at(1, 0))),
-        ("heute Nacht um 12 Uhr", on(Tomorrow, at(0, 0))),
-        ("heute Nacht um 0 Uhr", on(Tomorrow, at(0, 0))),
-        ("heute Nacht um Mitternacht", on(Tomorrow, at(0, 0))),
+        ("heute Nacht um 1 Uhr", TimeExpression::Time(at(1, 0))),
+        ("heute Nacht um 12 Uhr", TimeExpression::Time(at(0, 0))),
+        ("heute Nacht um 0 Uhr", TimeExpression::Time(at(0, 0))),
+        ("heute Nacht um Mitternacht", TimeExpression::Time(at(0, 0))),
         ("morgen Nacht um 2 Uhr", on(DayAfterTomorrow, at(2, 0))),
         ("gestern Nacht um 3 Uhr", on(Today, at(3, 0))),
         ("vorgestern Nacht um 3 Uhr", on(Yesterday, at(3, 0))),
@@ -1007,10 +1007,11 @@ fn an_adverb_after_the_clock_time_reads_it() {
         ("um 10 Uhr vormittags", TimeExpression::Time(at(10, 0))),
         ("um 12 Uhr mittags", TimeExpression::Time(at(12, 0))),
         ("morgen um 8 Uhr abends", on(Tomorrow, at(20, 0))),
-        (
-            "morgen um 2 Uhr nachts",
-            on(DayReference::DayAfterTomorrow, at(2, 0)),
-        ),
+        // The adverb picks the reading; only the noun `Nacht` moves the date.
+        ("morgen um 2 Uhr nachts", on(Tomorrow, at(2, 0))),
+        ("morgen um 4 Uhr nachts", on(Tomorrow, at(4, 0))),
+        ("morgen um 0 Uhr nachts", on(Tomorrow, at(0, 0))),
+        ("heute um 2 Uhr nachts", TimeExpression::Time(at(2, 0))),
     ] {
         assert_eq!(parse_de(input), expected, "{input:?}");
     }
@@ -1025,6 +1026,7 @@ fn a_clock_time_outside_its_part_of_the_day_is_rejected() {
         ("heute Nacht um 5 Uhr", "not in the Nacht"),
         ("heute Vormittag um 7 Uhr", "not in the Vormittag"),
         ("heute früh um halb vier", "not in the Morgen"),
+        ("Freitag um zwölf Uhr nachts", "either end of the day"),
         ("um 15 Uhr morgens", "not in the Morgen"),
         ("halb drei abends", "not in the Abend"),
         // Named twice.
@@ -1219,13 +1221,7 @@ fn spoken_minutes_and_clock_words_are_twelve_hour_times() {
     ] {
         rejects_with(input, reason);
     }
-    for input in [
-        "acht",
-        "um acht",
-        "zehn nach",
-        "Zehn nach acht",
-        "kurz nach acht",
-    ] {
+    for input in ["acht", "um acht", "zehn nach", "kurz nach acht"] {
         assert!(
             parse(input, Language::German).is_err(),
             "{input:?} must not parse"
@@ -1438,4 +1434,29 @@ fn diagnostics_are_short_and_name_the_fix() {
         panic!("must not parse");
     };
     assert!(message.contains("Stundenzahl"), "{message}");
+}
+
+/// A sentence starts with a capital, so a leading number word may be
+/// capitalised; elsewhere number words stay lower-case.
+#[test]
+fn a_sentence_initial_number_word_may_be_capitalised() {
+    for (input, lower) in [
+        ("Zehn nach acht", "zehn nach acht"),
+        ("Fünf vor halb acht", "fünf vor halb acht"),
+        ("Acht Uhr abends", "acht Uhr abends"),
+        ("Zwölf Uhr", "zwölf Uhr"),
+    ] {
+        assert_eq!(parse_de(input), parse_de(lower), "{input:?}");
+    }
+    assert!(parse("ZEHN nach acht", Language::German).is_err());
+    assert!(parse("zehn nach Acht", Language::German).is_err());
+}
+
+/// The errors after `am` name what was expected, not chumsky's placeholder.
+#[test]
+fn errors_after_am_name_every_expected_form() {
+    for input in ["am Wochenende", "am ersten März"] {
+        let message = parse(input, Language::German).unwrap_err().to_string();
+        assert!(!message.contains("something else"), "{input:?}: {message}");
+    }
 }

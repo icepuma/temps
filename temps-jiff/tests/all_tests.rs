@@ -1459,3 +1459,35 @@ fn a_german_date_with_a_time_resolves_in_the_pinned_zone() {
     let resolved = resolve(&provider, "am 15. Juli 2024 um 12 Uhr", Language::German);
     assert_eq!(resolved.offset().seconds(), 2 * 3600, "CEST in July");
 }
+
+/// In the repeated hour of a fall-back night, a time whose second pass is
+/// still ahead resolves to that second pass, not to tomorrow or the evening.
+#[test]
+fn a_time_still_ahead_in_a_repeated_hour_is_not_skipped() {
+    // The second 02:15 of 2026-10-25 in Berlin (CET, after the clocks went back).
+    let now: jiff::ZonedDateTime = "2026-10-25T02:15+01:00[Europe/Berlin]".parse().unwrap();
+    let provider = JiffProvider::at(now);
+    for input in ["um 2:30", "halb drei", "heute um halb drei"] {
+        assert_eq!(
+            resolve(&provider, input, Language::German)
+                .strftime("%Y-%m-%dT%H:%M%:z")
+                .to_string(),
+            "2026-10-25T02:30+01:00",
+            "{input:?}"
+        );
+    }
+}
+
+/// `heute Nacht um 1 Uhr` is the coming 01:00, also when said after midnight.
+#[test]
+fn heute_nacht_after_midnight_is_the_coming_night_time() {
+    let sunday = |hour, minute| (2026, 12, 6, hour, minute);
+    for (now, input, expected) in [
+        (sunday(0, 30), "heute Nacht um 1 Uhr", "2026-12-06T01:00"),
+        (sunday(0, 30), "heute Nacht um 3 Uhr", "2026-12-06T03:00"),
+        (sunday(22, 0), "heute Nacht um 1 Uhr", "2026-12-07T01:00"),
+        (sunday(10, 0), "heute Nacht um 23 Uhr", "2026-12-06T23:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}

@@ -365,6 +365,7 @@ where
             },
         ),
     ))
+    .labelled("Wochentag")
 }
 
 /// An optional modifier, then a weekday or a weekday compound.
@@ -406,6 +407,7 @@ where
             },
         ),
     ))
+    .labelled("nächsten/letzten")
     .labelled("nächsten/letzten");
     // The alternatives start on disjoint words (`heute`/`gestern`/`morgen`,
     // `am`, a modifier or a weekday), so none can succeed on a proper prefix
@@ -1033,12 +1035,17 @@ fn bare_time(
 
 /// A clock time on `day`, read in `part` if one was named.
 ///
+/// Only the noun moves the date: `Montagnacht um 2 Uhr` is Tuesday 02:00,
+/// while the adverb in `Montag um 2 Uhr nachts` only picks the reading and
+/// stays on Monday. After `heute` either form is the coming time.
+///
 /// `<Tag> um Mitternacht` is the midnight that ends the day: `heute um
 /// Mitternacht` is tomorrow 00:00. A weekday's is ambiguous and is rejected
 /// with a hint, as is `übermorgen`'s, which has no name.
 fn day_at(
     day: DayReference,
     part: Option<Part>,
+    noun: bool,
     clock: Clock,
 ) -> std::result::Result<TimeExpression, String> {
     let (day, time) =
@@ -1065,7 +1072,20 @@ fn day_at(
             (Clock::TwelveHour(time), None) => (day, in_daytime(time)),
             (clock, Some(part)) => {
                 let (time, next_day) = in_part(part, clock.time())?;
-                if next_day {
+                if next_day && day == DayReference::Today {
+                    // `heute Nacht um 1 Uhr` is the coming 01:00: tomorrow's
+                    // in the evening, but today's when said at 00:30.
+                    return Ok(TimeExpression::Time(time));
+                }
+                if next_day && !noun {
+                    if matches!(clock, Clock::TwelveHour(_)) && time.hour == 0 {
+                        return Err("`zwölf Uhr nachts` could be either end of the day; write \
+                                    `0 Uhr` for the midnight that starts it, or name the next \
+                                    day"
+                        .to_owned());
+                    }
+                    (day, time)
+                } else if next_day {
                     let what = format!("{} in this {}", uhr(time), part.noun());
                     (
                         day_after(day).ok_or_else(|| no_day_after(day, &what))?,
@@ -1179,7 +1199,7 @@ where
                     Err(NAMED_TWICE.to_owned())
                 }
                 (part, Some(DayTail::At(clock, true, adverb))) => {
-                    day_at(day, part.or(adverb), clock)
+                    day_at(day, part.or(adverb), part.is_some(), clock)
                 }
                 (None, Some(DayTail::Part(_, _, Some(noun), _))) => {
                     Err(format!("German nouns are capitalised; write `{noun}`"))
@@ -1192,7 +1212,7 @@ where
                     Err(NAMED_TWICE.to_owned())
                 }
                 (None, Some(DayTail::Part(part, _, None, Some((clock, None))))) => {
-                    day_at(day, Some(part), clock)
+                    day_at(day, Some(part), true, clock)
                 }
             };
             result.unwrap_or_else(|reason| {
@@ -1703,7 +1723,21 @@ const EMPTY_INPUT_HINT: &str = "Eingabe ist leer; erwartet wird ein Zeitausdruck
 
 impl LanguageParser for GermanParser {
     fn parse(&self, input: &str) -> Result<TimeExpression> {
-        let tokens = lex(input);
+        let mut tokens = lex(input);
+        // A sentence starts with a capital, so `Zehn nach acht` is the
+        // lower-case number word; elsewhere number words stay lower-case.
+        let lowered;
+        if let Some((Token::Word(word), _)) = tokens.first_mut() {
+            let mut chars = word.chars();
+            let title =
+                chars.next().is_some_and(char::is_uppercase) && !chars.any(char::is_uppercase);
+            let lower = word.to_lowercase();
+            let mut numbers = CLOCK_WORDS.iter().chain(&HOUR_WORDS).map(|(w, _)| *w);
+            if title && numbers.any(|w| w == lower) {
+                lowered = lower;
+                *word = &lowered;
+            }
+        }
         parser()
             .parse(token_stream(input, &tokens))
             .into_result()

@@ -203,6 +203,22 @@ fn resolve_local(naive: NaiveDateTime) -> Result<DateTime<Local>> {
     local_in_range(resolved).ok_or_else(result_out_of_range)
 }
 
+/// The second instant of `dt`'s wall time, when that wall time falls in a
+/// fall-back fold and `dt` is the first (as [`resolve_local`] picks).
+fn later_in_fold(dt: DateTime<Local>) -> Option<DateTime<Local>> {
+    use chrono::offset::LocalResult;
+
+    let LocalResult::Ambiguous(a, b) = dt.naive_local().and_local_timezone(Local) else {
+        return None;
+    };
+    let later = a.max(b);
+    // Skip chrono's bogus candidate at the very end of a fold (see `resolve_local`).
+    let real = Local.offset_from_utc_datetime(&later.naive_utc()) == *later.offset();
+    (real && later > dt)
+        .then(|| local_in_range(later))
+        .flatten()
+}
+
 /// Resolve a local time that chrono cannot place (a spring-forward gap) by
 /// reading it with the offset in force before the gap; see [`resolve_local`].
 fn resolve_gap(naive: NaiveDateTime) -> Result<DateTime<Local>> {
@@ -562,8 +578,12 @@ impl TimeParser for ChronoProvider {
                     let wall = wall_time(&time)?;
                     resolve_local(self.local_now()?.date_naive().and_time(wall))
                 })()?;
-                if today >= self.local_now()? {
+                let now = self.local_now()?;
+                if today >= now {
                     Ok(today)
+                } else if let Some(later) = later_in_fold(today).filter(|later| *later >= now) {
+                    // The first pass through a repeated hour is over; the second is ahead.
+                    Ok(later)
                 } else {
                     self.parse_expression(TimeExpression::DayTime(temps_core::DayTime {
                         day: DayReference::Tomorrow,
@@ -600,8 +620,11 @@ impl TimeParser for ChronoProvider {
                     }))
                 };
                 let morning = today(am)?;
-                if morning >= self.local_now()? {
+                let now = self.local_now()?;
+                if morning >= now {
                     Ok(morning)
+                } else if let Some(later) = later_in_fold(morning).filter(|later| *later >= now) {
+                    Ok(later)
                 } else {
                     today(Time {
                         hour: am.hour + 12,
