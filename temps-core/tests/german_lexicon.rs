@@ -36,17 +36,18 @@ fn vorgestern_is_the_day_before_yesterday() {
     assert_eq!(day("vorgestern"), DayReference::DayBeforeYesterday);
 }
 
-/// Both are adverbs rather than nouns, so unlike `Montag` or `Tagen` they are
-/// matched case-insensitively: a sentence-initial capital must still parse.
+/// Both are adverbs rather than nouns: lower-case, or capitalised to start a
+/// sentence, but never all-caps.
 #[test]
-fn the_new_adverbs_are_case_insensitive() {
+fn the_new_adverbs_take_a_sentence_initial_capital() {
     for (input, expected) in [
         ("Übermorgen", DayReference::DayAfterTomorrow),
-        ("ÜBERMORGEN", DayReference::DayAfterTomorrow),
         ("Vorgestern", DayReference::DayBeforeYesterday),
-        ("VORGESTERN", DayReference::DayBeforeYesterday),
     ] {
         assert_eq!(day(input), expected, "mismatch for {input:?}");
+    }
+    for input in ["ÜBERMORGEN", "VORGESTERN"] {
+        assert!(parse(input, Language::German).is_err(), "{input:?}");
     }
 }
 
@@ -165,10 +166,8 @@ fn decomposed_umlauts_parse_like_precomposed_ones() {
     for (nfd, nfc) in [
         ("u\u{308}bermorgen", "übermorgen"),
         ("U\u{308}bermorgen", "Übermorgen"),
-        ("U\u{308}BERMORGEN", "ÜBERMORGEN"),
         ("u\u{308}bermorgen um 15:30", "übermorgen um 15:30"),
         ("na\u{308}chsten Montag", "nächsten Montag"),
-        ("NA\u{308}CHSTEN Montag", "NÄCHSTEN Montag"),
         ("Na\u{308}chsten Mo", "Nächsten Mo"),
         ("in fu\u{308}nf Tagen", "in fünf Tagen"),
         ("vor fu\u{308}nf Tagen", "vor fünf Tagen"),
@@ -183,6 +182,7 @@ fn decomposed_umlauts_parse_like_precomposed_ones() {
 #[test]
 fn decomposed_umlauts_keep_the_keywords_case_rules() {
     assert!(parse("in Fu\u{308}nf Tagen", Language::German).is_err());
+    assert!(parse("U\u{308}BERMORGEN", Language::German).is_err());
     assert!(parse("in Fünf Tagen", Language::German).is_err());
 }
 
@@ -2672,7 +2672,7 @@ fn round_nine_sum_rules() {
 }
 
 /// Function words are lower-case inside the input; the sentence's first word
-/// may be capitalised.
+/// may be capitalised, though not all-caps.
 #[test]
 fn function_words_are_lower_case_after_the_first_word() {
     for (input, reason) in [
@@ -2680,6 +2680,8 @@ fn function_words_are_lower_case_after_the_first_word() {
         ("in 2 Stunden Und 30 Minuten", "write `und`"),
         ("Freitag, DEN 1. März 2024", "write `den`"),
         ("morgen UM 8", "write `um`"),
+        ("IN 5 Minuten", "write `in`"),
+        ("HEUTE Abend", "write `heute`"),
         ("Freitag Nächster Woche", "write `nächster`"),
         (
             "Freitag in 2 Wochen Abend",
@@ -2701,7 +2703,6 @@ fn function_words_are_lower_case_after_the_first_word() {
         "Diese Woche Freitag",
         "Jetzt",
         "heute Morgen",
-        "IN 5 Minuten",
     ] {
         assert!(parse(input, Language::German).is_ok(), "{input:?}");
     }

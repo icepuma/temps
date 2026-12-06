@@ -2092,9 +2092,10 @@ pub mod language {
 ///   calque and is rejected
 /// - Case: nouns keep their capital (an "Abend", a "März"); function words
 ///   ("in", "vor", "um", "am", "und", "den", "halb", "heute", "nächste", …)
-///   are lower-case except as the first word of the input, so "Um 8" and
-///   "Nächsten Freitag" parse but "morgen UM 8" and "Freitag In 2 Wochen" are
-///   rejected with a hint to write the lower-case word
+///   are lower-case; the first word of the input may start with a capital,
+///   as a sentence does, but is never all-caps. So "Um 8" and "Nächsten
+///   Freitag" parse but "IN 5 Minuten", "morgen UM 8" and "Freitag In 2
+///   Wochen" are rejected with a hint to write the lower-case word
 ///
 /// ## ISO 8601 (both languages)
 /// - "2024-01-15"

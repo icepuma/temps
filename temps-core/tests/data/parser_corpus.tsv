@@ -522,11 +522,11 @@ de	Freitag	Day(Weekday { day: Friday, modifier: None })
 en	Freitag	ERR
 de	Friday	ERR
 en	Friday	Day(Weekday { day: Friday, modifier: None })
-de	GESTERN	Day(Yesterday)
+de	GESTERN	ERR
 en	GESTERN	ERR
 de	German article should parse to amount 1	ERR
 en	German article should parse to amount 1	ERR
-de	HEUTE	Day(Today)
+de	HEUTE	ERR
 en	HEUTE	ERR
 de	ISO 8601 datetime	ERR
 en	ISO 8601 datetime	ERR
@@ -550,7 +550,7 @@ de	Invalid time: 25:61:61	ERR
 en	Invalid time: 25:61:61	ERR
 de	Invalid time: {hour}:{minute}:{second}	ERR
 en	Invalid time: {hour}:{minute}:{second}	ERR
-de	JETZT	Now
+de	JETZT	ERR
 en	JETZT	ERR
 de	Jahr	ERR
 en	Jahr	ERR
