@@ -325,31 +325,53 @@ where
 
 /// `halb vier` (3:30 — German counts the half towards the *coming* hour),
 /// `Viertel nach drei` (3:15) and `Viertel vor vier` (3:45); the German
-/// counterparts of English `half past` / `quarter past` / `quarter to`.
+/// counterparts of English `half past` / `quarter past` / `quarter to`. Also
+/// the East and South German `viertel acht` (7:15, a quarter of the way to
+/// eight) and `dreiviertel vier` / `drei viertel vier` (3:45).
 fn fractional_time<'t, 's: 't, I>() -> impl Parser<'t, I, Time, ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
-    // The hour before `hour`, wrapping `halb 0` / `Viertel vor 0` to 23.
+    // The hour before `hour`, wrapping `halb 0`, `Viertel vor 0`,
+    // `viertel 0` and `dreiviertel 0` to 23.
     let before = |hour: u8| hour.checked_sub(1).unwrap_or(23);
+    let then_hour = || space().ignore_then(clock_hour());
     let half = word_ci("halb")
-        .ignore_then(space())
-        .ignore_then(clock_hour())
+        .ignore_then(then_hour())
         .map(move |hour| (before(hour), 30));
-    // `Viertel` is a noun; `nach`/`vor` diverge on the second token.
-    let quarter = word_cs("Viertel").ignore_then(space()).ignore_then(choice((
-        word_ci("nach")
-            .ignore_then(space())
-            .ignore_then(clock_hour())
-            .map(|hour| (hour, 15)),
-        word_ci("vor")
-            .ignore_then(space())
-            .ignore_then(clock_hour())
-            .map(move |hour| (before(hour), 45)),
-    )));
+    // Left-factored on `Viertel`, with a tail `nach X` | `vor X` | `X` that
+    // starts on disjoint tokens; as siblings, the bare `viertel X` could not
+    // shadow the others (`nach` is no hour), but one rule keeps it that way.
+    // The regional `viertel acht` is commonly written lower-case, so the word
+    // is matched in any case; before `nach`/`vor` it is the noun, and a
+    // lower-case `viertel` there gets the capitalisation hint, as `montag`
+    // does.
+    let quarter = choice((word_cs("Viertel").to(true), word_ci("viertel").to(false)))
+        .then_ignore(space())
+        .then(choice((
+            word_ci("nach")
+                .ignore_then(then_hour())
+                .map(|hour| (hour, 15, true)),
+            word_ci("vor")
+                .ignore_then(then_hour())
+                .map(move |hour| (before(hour), 45, true)),
+            clock_hour().map(move |hour| (before(hour), 15, false)),
+        )))
+        .validate(|(capitalised, (hour, minute, noun)), extra, emitter| {
+            if noun && !capitalised {
+                emitter.emit(Rich::custom(
+                    extra.span(),
+                    "German nouns are capitalised; write `Viertel`",
+                ));
+            }
+            (hour, minute)
+        });
+    let three_quarters = phrases_ci([("dreiviertel", ()), ("drei viertel", ())])
+        .ignore_then(then_hour())
+        .map(move |hour| (before(hour), 45));
     // `clock_hour` has already rejected an hour past 23, which is all that
     // could make these times invalid.
-    choice((half, quarter)).map(|(hour, minute)| Time {
+    choice((half, quarter, three_quarters)).map(|(hour, minute)| Time {
         hour,
         minute,
         second: 0,
@@ -412,7 +434,8 @@ where
     I: TokenInput<'t, 's>,
 {
     // Every standalone clock time may follow `um`. The alternatives start on
-    // disjoint tokens (a number, `halb`/`Viertel`, `Mittag`/`Mitternacht`).
+    // disjoint tokens (a number, `halb`/`Viertel`/`dreiviertel`,
+    // `Mittag`/`Mitternacht`).
     let um_time = word_ci("um")
         .ignore_then(space())
         .ignore_then(choice((clock_time(), fractional_time(), named_time())).labelled("Uhrzeit"));
@@ -449,39 +472,117 @@ where
         })
 }
 
-fn relative_past<'t, 's: 't, I>() -> impl Parser<'t, I, TimeExpression, ParserError<'t, 's>> + Clone
-where
-    I: TokenInput<'t, 's>,
-{
-    word_ci("vor")
-        .ignore_then(space())
-        .ignore_then(number())
-        .then_ignore(space())
-        .then(time_unit())
-        .map(|(amount, unit)| {
-            TimeExpression::Relative(RelativeTime {
-                amount,
-                unit,
-                direction: Direction::Past,
-            })
-        })
+/// Half of `unit`, `halves` times over, in the next smaller unit that holds
+/// it exactly: `RelativeTime` only carries whole amounts. Half a second or
+/// half a month has no such unit, so it gets `None`.
+fn halves_of(halves: i64, unit: TimeUnit) -> Option<(i64, TimeUnit)> {
+    let (per_half, smaller) = match unit {
+        TimeUnit::Minute => (30, TimeUnit::Second),
+        TimeUnit::Hour => (30, TimeUnit::Minute),
+        TimeUnit::Day => (12, TimeUnit::Hour),
+        TimeUnit::Week => (84, TimeUnit::Hour),
+        TimeUnit::Year => (6, TimeUnit::Month),
+        TimeUnit::Second | TimeUnit::Month => return None,
+    };
+    Some((halves * per_half, smaller))
 }
 
-fn relative_future<'t, 's: 't, I>()
--> impl Parser<'t, I, TimeExpression, ParserError<'t, 's>> + Clone
+/// `einer halben Stunde`, `einem halben Jahr`: dative, as `in` and `vor`
+/// require. Second and month are listed only so `halves_of` can reject them
+/// with a reason.
+const HALF_UNITS: [(&str, TimeUnit); 7] = [
+    ("einer halben Sekunde", TimeUnit::Second),
+    ("einer halben Minute", TimeUnit::Minute),
+    ("einer halben Stunde", TimeUnit::Hour),
+    ("einem halben Tag", TimeUnit::Day),
+    ("einer halben Woche", TimeUnit::Week),
+    ("einem halben Monat", TimeUnit::Month),
+    ("einem halben Jahr", TimeUnit::Year),
+];
+
+/// `anderthalb`, `eineinhalb` and `zweieinhalb` … `zwölfeinhalb`, counted in
+/// halves.
+const AND_A_HALF: [(&str, i64); 15] = [
+    ("anderthalb", 3),
+    ("eineinhalb", 3),
+    ("zweieinhalb", 5),
+    ("dreieinhalb", 7),
+    ("viereinhalb", 9),
+    ("fünfeinhalb", 11),
+    ("fuenfeinhalb", 11),
+    ("sechseinhalb", 13),
+    ("siebeneinhalb", 15),
+    ("achteinhalb", 17),
+    ("neuneinhalb", 19),
+    ("zehneinhalb", 21),
+    ("elfeinhalb", 23),
+    ("zwölfeinhalb", 25),
+    ("zwoelfeinhalb", 25),
+];
+
+/// The dative plurals `in anderthalb Stunden` / `vor zweieinhalb Tagen` take.
+const DATIVE_PLURAL_UNITS: [(&str, TimeUnit); 7] = [
+    ("Sekunden", TimeUnit::Second),
+    ("Minuten", TimeUnit::Minute),
+    ("Stunden", TimeUnit::Hour),
+    ("Tagen", TimeUnit::Day),
+    ("Wochen", TimeUnit::Week),
+    ("Monaten", TimeUnit::Month),
+    ("Jahren", TimeUnit::Year),
+];
+
+/// The amount and unit after `in` / `vor`: `5 Minuten`, `einer Woche`, or a
+/// fraction, re-expressed exactly in a smaller unit — `einer halben Stunde`
+/// is 30 minutes, `anderthalb Tagen` 36 hours, `einer Viertelstunde` 15
+/// minutes.
+///
+/// The fractions share their leading `einer`/`einem` with the whole-number
+/// form, but that form fails on `halben` / `Viertelstunde` rather than
+/// succeeding on a prefix, so the alternatives cannot shadow each other.
+fn amount_and_unit<'t, 's: 't, I>()
+-> impl Parser<'t, I, (i64, TimeUnit), ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
-    word_ci("in")
+    let halves = choice((
+        phrases_cs(HALF_UNITS).map(|unit| (1, unit)),
+        phrases_cs(AND_A_HALF)
+            .then_ignore(space())
+            .then(phrases_cs(DATIVE_PLURAL_UNITS)),
+    ))
+    .validate(|(halves, unit), extra, emitter| {
+        halves_of(halves, unit).unwrap_or_else(|| {
+            emitter.emit(Rich::custom(
+                extra.span(),
+                "half a second or month is not a whole number of any smaller unit",
+            ));
+            (0, unit)
+        })
+    });
+    let quarter_hours = phrases_cs([("einer Viertelstunde", 15), ("einer Dreiviertelstunde", 45)])
+        .map(|minutes| (minutes, TimeUnit::Minute));
+    choice((
+        halves,
+        quarter_hours,
+        number().then_ignore(space()).then(time_unit()),
+    ))
+}
+
+fn relative<'t, 's: 't, I>(
+    preposition: &'static str,
+    direction: Direction,
+) -> impl Parser<'t, I, TimeExpression, ParserError<'t, 's>> + Clone
+where
+    I: TokenInput<'t, 's>,
+{
+    word_ci(preposition)
         .ignore_then(space())
-        .ignore_then(number())
-        .then_ignore(space())
-        .then(time_unit())
-        .map(|(amount, unit)| {
+        .ignore_then(amount_and_unit())
+        .map(move |(amount, unit)| {
             TimeExpression::Relative(RelativeTime {
                 amount,
                 unit,
-                direction: Direction::Future,
+                direction,
             })
         })
 }
@@ -527,12 +628,12 @@ where
         clock_time().map(TimeExpression::Time).labelled("Uhrzeit"),
         fractional_time()
             .map(TimeExpression::Time)
-            .labelled("`halb`/`Viertel nach`/`Viertel vor`"),
+            .labelled("`halb`/`Viertel`/`dreiviertel`"),
         named_time()
             .map(TimeExpression::Time)
             .labelled("`Mittag`/`Mitternacht`"),
-        relative_past().labelled("`vor <n> <Einheit>`"),
-        relative_future().labelled("`in <n> <Einheit>`"),
+        relative("vor", Direction::Past).labelled("`vor <n> <Einheit>`"),
+        relative("in", Direction::Future).labelled("`in <n> <Einheit>`"),
         later_expr().labelled("`später`/`später heute`"),
     ))
     .padded_by(opt_space())
