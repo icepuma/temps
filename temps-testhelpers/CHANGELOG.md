@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0](https://github.com/icepuma/temps/compare/temps-testhelpers-v5.0.0...temps-testhelpers-v6.0.0) - 2026-12-06
+
+### Added
+
+- [**breaking**] structured red-team fixes — unified errors, English forms, 5x faster German
+- *(core)* [**breaking**] German forms natives use — um 8, yearless dates, 5min, morgen before dawn
+- *(core)* [**breaking**] German pass 2 — missing everyday forms, strict Uhr, sharper hints
+- *(core)* German dotted clock time like '14.30 Uhr'
+- *(core)* German decimal amounts like 'in 1,5 Stunden'
+- *(core)* German fractional amounts and regional quarter times
+- *(core)* German parity for hours, parts of day, named times; faster build
+- *(core)* [**breaking**] mark the extensible public enums #[non_exhaustive]
+
+### Fixed
+
+- *(core)* [**breaking**] German first word may be capitalised, never all-caps
+- *(core)* [**breaking**] German red-team round 7 — weekday nights, quarter sums, case rule
+- *(core)* [**breaking**] German red-team round 6 — case-sensitive abbreviations, week forms, sums
+- *(core)* [**breaking**] German re-check — night counting, folds, letter dates, week modifiers
+- *(core)* [**breaking**] German 12-hour times, parts of day and fractional days mean what natives mean
+- *(core)* [**breaking**] German accepts only forms people actually use
+- *(chrono)* resolve fold ends and month/year shifts like jiff
+- *(deps)* floor third-party dependencies at the oldest release that works
+- *(deps)* declare third-party dependencies as caret requirements
+
+### Other
+
+- fix stale DST, install and format claims; tidy examples
+- package licenses, trim testhelpers, CI doc and package checks
+- *(deps)* [**breaking**] move to jiff 1.x, chumsky 0.14 and Rust 1.100.1
+- document the facade on docs.rs and compile the README as doctests
+- bump jiff to 0.2.37 and refresh Cargo.lock
+
 ## [5.0.0](https://github.com/icepuma/temps/compare/temps-testhelpers-v4.0.0...temps-testhelpers-v5.0.0) - 2026-08-29
 
 ### Other

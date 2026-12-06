@@ -10,8 +10,8 @@ readme = "../README.md"
 license.workspace = true
 
 [dependencies]
-temps-core = { path = "../temps-core", version = "=5.0.0" }
+temps-core = { path = "../temps-core", version = "=6.0.0" }
 chrono = "0.4.34"
 
 [dev-dependencies]
-temps-testhelpers = { path = "../temps-testhelpers", version = "=5.0.0", features = ["chrono"] }
+temps-testhelpers = { path = "../temps-testhelpers", version = "=6.0.0", features = ["chrono"] }
