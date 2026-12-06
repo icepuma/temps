@@ -551,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "temps"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "chrono",
  "jiff",
@@ -575,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "temps-chrono"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "chrono",
  "temps-core",
@@ -584,7 +584,7 @@ dependencies = [
 
 [[package]]
 name = "temps-core"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "ariadne",
  "chumsky",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "temps-jiff"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "jiff",
  "temps-core",
@@ -608,14 +608,14 @@ dependencies = [
 
 [[package]]
 name = "temps-testhelpers"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "chrono",
 ]
 
 [[package]]
 name = "temps-time"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "temps-core",
  "time",
