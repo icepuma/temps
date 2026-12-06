@@ -1757,7 +1757,8 @@ pub mod language {
 /// - Days: "heute", "gestern", "morgen", "übermorgen", "Montag",
 ///   "nächsten Montag", "nächster Montag", "letzten Freitag", "diesen
 ///   Mittwoch", "am kommenden Dienstag"
-/// - Times (24-hour): "14:30", "9:45 Uhr", "15 Uhr", "0 Uhr", "um 15 Uhr",
+/// - Times (24-hour): "14:30", "9:45 Uhr", "14.30 Uhr" (the dot needs "Uhr"),
+///   "15 Uhr", "0 Uhr", "um 15 Uhr",
 ///   "mittags", "zu Mittag", "Mitternacht", "um Mitternacht"
 /// - Times (12-hour clock, hours 1-12): "halb vier" (3:30), "Viertel nach
 ///   drei", "Viertel vor vier", "um halb acht", and the regional "viertel
