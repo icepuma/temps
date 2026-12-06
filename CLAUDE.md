@@ -5,11 +5,11 @@ This document provides guidelines for Claude when working on the temps codebase.
 ## Project Structure
 
 This is a Rust workspace project (edition 2024, resolver 3, MSRV 1.88) with six published
-crates and one unpublished check crate:
+crates and two unpublished check crates:
 - `temps-core` - Lexer, grammar and language-independent types. Depends only on `chumsky` (parsing), `ariadne` (diagnostics) and `thiserror`
 - `temps-chrono` - Chrono integration for time operations. chrono is unmaintained (RUSTSEC-2026-0543); the backend stays for existing users and its docs say so
 - `temps-jiff` - Jiff integration for time operations
-- `temps-time` - `time` crate integration. Fixed UTC offsets only (no tz database); `temps/tests/time_agrees_with_jiff.rs` checks it against jiff in a fixed offset
+- `temps-time` - `time` crate integration. Fixed UTC offsets only (no tz database); `backend-agreement/` checks it against the other backends
 - `temps-testhelpers` - Shared chrono test helpers, used only as a dev-dependency (published, so temps-chrono's tarball tests build)
 - `temps` - Main crate that re-exports functionality from the sub-crates
 - `readme-check/` (package `temps-readme-check`, `publish = false`; `release = false` and `publish = false` in
@@ -19,6 +19,14 @@ crates and one unpublished check crate:
   Do not give it more dependencies unless the README tells users to add them too, and do not
   `include_str!` the README from a published crate: the README is outside every crate's package,
   so the published tarball's doctests would fail to build
+
+- `backend-agreement/` (package `temps-backend-agreement`, `publish = false`, and `release = false`
+  in `release-plz.toml`) - differential tests: one phrase list resolved by all three backends at
+  fixed and proptest-generated clocks, which must agree (jiff and time in fixed offsets; chrono,
+  jiff and time in the process's zone, with time skipped across a DST change). Unpublished so it
+  can depend on every backend without the `=`-pinned dev-dependencies that make release order
+  matter. `just test` runs it a second time under `TZ=Europe/Berlin`. When a backend gains an
+  expression, add phrases here rather than duplicating assertions per backend
 
 Third-party dependencies are caret requirements floored at the oldest release the workspace
 builds and passes its tests with, never exact `=` pins (see the comment in the root `Cargo.toml`).
@@ -141,7 +149,7 @@ out still needs the space (`in 5Minuten`, `in 5minutes` are rejected with a hint
 The `just check` command performs the following in order:
 1. `just format` - Runs `cargo fmt --all` to format all code
 2. `just lint` - Runs `cargo clippy --workspace --all-targets --all-features -- -D warnings`, so any clippy or compiler warning fails it
-3. `just test` - Runs `cargo nextest run --workspace --all-features` for all tests
+3. `just test` - Runs `cargo nextest run --workspace --all-features` for all tests, then `temps-backend-agreement` again under `TZ=Europe/Berlin`
 4. `just doc-test` - Runs `cargo test --doc --workspace --all-features` (nextest does not run doctests), including the README blocks through `temps-readme-check`
 5. `just doc` - Runs `cargo doc --no-deps --workspace --all-features` with `RUSTDOCFLAGS="-D warnings"`, so broken intra-doc links and stray HTML in doc comments (`<Tag>`) fail it
 6. `just examples` - Runs the chrono, jiff and time examples to ensure they compile and execute

@@ -93,3 +93,19 @@ fn range_edges_report_out_of_range_and_overflow() {
         Err(TempsError::ArithmeticOverflow { .. })
     ));
 }
+
+#[test]
+fn an_over_large_nanosecond_is_invalid_even_without_an_hour() {
+    let provider = TimeProvider::at(at(2024, 3, 15, 10, 30, 0));
+    let expr = TimeExpression::Absolute(AbsoluteTime {
+        nanosecond: Some(1_000_000_000),
+        ..match parse("2024-02-29", Language::English).unwrap() {
+            TimeExpression::Absolute(abs) => abs,
+            other => panic!("expected an absolute time, got {other:?}"),
+        }
+    });
+    assert!(matches!(
+        provider.parse_expression(expr),
+        Err(TempsError::InvalidTime { .. })
+    ));
+}

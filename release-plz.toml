@@ -29,3 +29,9 @@ name = "temps"
 name = "temps-readme-check"
 release = false
 publish = false
+
+# Unpublished like temps-readme-check: it only hosts the cross-backend tests.
+[[package]]
+name = "temps-backend-agreement"
+release = false
+publish = false

@@ -23,6 +23,10 @@ jobs:
       # modules and the test suites are covered too.
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -Dwarnings
       - run: cargo nextest run --locked --workspace --all-features
+      # The runner is in UTC; run the cross-backend tests again in a zone with DST.
+      - run: cargo nextest run --locked -p temps-backend-agreement
+        env:
+          TZ: Europe/Berlin
       # nextest does not run doctests; this also compiles and runs the README's code blocks,
       # through the unpublished temps-readme-check crate.
       - run: cargo test --doc --locked --workspace --all-features
@@ -35,7 +39,7 @@ jobs:
       - run: cargo doc --locked --no-deps --workspace --all-features
         env:
           RUSTDOCFLAGS: -D warnings
-      - run: cargo package --locked --workspace --exclude temps-readme-check
+      - run: cargo package --locked --workspace --exclude temps-readme-check --exclude temps-backend-agreement
       # The workspace build unifies features, so check the facade with each backend alone and
       # with none, as a dependent that enables only one of them builds it.
       - run: cargo check --locked -p temps --no-default-features --features chrono
@@ -73,6 +77,10 @@ jobs:
       # After the update, so the cache key follows the minimal lockfile.
       - uses: Swatinem/rust-cache@v2
       - run: cargo nextest run --locked --workspace --all-features
+      # The runner is in UTC; run the cross-backend tests again in a zone with DST.
+      - run: cargo nextest run --locked -p temps-backend-agreement
+        env:
+          TZ: Europe/Berlin
       - run: cargo test --doc --locked --workspace --all-features
       - run: cargo run --locked -p temps --example chrono_example --features chrono
       - run: cargo run --locked -p temps --example jiff_example --features jiff
