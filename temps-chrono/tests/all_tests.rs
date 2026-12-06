@@ -1746,5 +1746,15 @@ mod zone_pinned {
             resolve(&late, "halb eins", Language::German).naive_local(),
             civil(2026, 12, 7, 0, 30)
         );
+        // `heute` never leaves today: at 23:00 both 7:30s have passed.
+        assert_eq!(
+            resolve(&late, "heute um halb acht", Language::German).naive_local(),
+            civil(2026, 12, 6, 19, 30)
+        );
+        let early = ChronoProvider::at(instant_at_utc(2026, 12, 6, 5, 0));
+        assert_eq!(
+            resolve(&early, "heute um halb acht", Language::German).naive_local(),
+            civil(2026, 12, 6, 7, 30)
+        );
     }
 }

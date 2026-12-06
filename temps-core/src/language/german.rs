@@ -952,7 +952,7 @@ fn in_part(part: Part, time: Time) -> std::result::Result<(Time, bool), String> 
 /// day, read in the daytime: 7-11 are the morning, 12 is noon and 1-6 the
 /// afternoon, so `morgen um halb vier` is 15:30, `morgen um halb acht` 07:30
 /// and `morgen um halb eins` 12:30. After `heute` it is
-/// [`TimeExpression::TwelveHourTime`], whichever reading comes next.
+/// [`TimeExpression::TwelveHourToday`], which stays on today.
 fn in_daytime(time: Time) -> Time {
     let hour = if (1..=6).contains(&time.hour) {
         time.hour + 12
@@ -1058,9 +1058,9 @@ fn day_at(
                 (next, at_hour(0))
             }
             (Clock::Digits(time), None) => (day, time),
-            // Today, whichever reading has not passed yet comes next.
+            // Today: the reading that has not passed yet, else the evening one.
             (Clock::TwelveHour(time), None) if day == DayReference::Today => {
-                return Ok(TimeExpression::TwelveHourTime(time));
+                return Ok(TimeExpression::TwelveHourToday(time));
             }
             (Clock::TwelveHour(time), None) => (day, in_daytime(time)),
             (clock, Some(part)) => {

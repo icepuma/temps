@@ -1429,6 +1429,9 @@ fn german_heute_and_spoken_times_resolve_to_the_next_reading() {
         // `heute um halb acht` at 10:00 is this evening, not this morning.
         (sunday(10), "heute um halb acht", "2026-12-06T19:30"),
         (sunday(6), "heute um halb acht", "2026-12-06T07:30"),
+        // Both readings passed: still today, never tomorrow morning.
+        (sunday(21), "heute um halb acht", "2026-12-06T19:30"),
+        (sunday(21), "heute um zwölf Uhr", "2026-12-06T12:00"),
         (sunday(10), "acht Uhr", "2026-12-06T20:00"),
         (sunday(10), "zehn nach acht", "2026-12-06T20:10"),
         (sunday(10), "fünf vor halb elf", "2026-12-06T10:25"),
