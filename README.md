@@ -106,7 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 **Time formats**:
 - English: `3:30 pm`, `10:15 am`, `14:30`
-- German: `14:30`, `9:45 Uhr`, `um 15 Uhr`, `mittags`, `um Mitternacht`, `halb vier` (3:30), `Viertel nach drei`, `viertel acht` (7:15), `dreiviertel vier` (3:45)
+- German: `14:30`, `9:45 Uhr`, `14.30 Uhr`, `um 15 Uhr`, `mittags`, `um Mitternacht`, `halb vier` (3:30), `Viertel nach drei`, `viertel acht` (7:15), `dreiviertel vier` (3:45)
 
 **Combined day and time**:
 - English: `tomorrow at 3:30 pm`, `next monday at 9:00 am`

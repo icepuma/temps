@@ -798,3 +798,66 @@ fn the_unit_agrees_with_the_amount() {
         );
     }
 }
+
+// ===== Dotted clock times: `14.30 Uhr` =====
+
+#[test]
+fn a_dotted_clock_time_takes_uhr() {
+    let on = |day, time| TimeExpression::DayTime(DayTime { day, time });
+    for (input, expected) in [
+        ("14.30 Uhr", TimeExpression::Time(at(14, 30))),
+        ("9.45 Uhr", TimeExpression::Time(at(9, 45))),
+        ("09.45 uhr", TimeExpression::Time(at(9, 45))),
+        ("0.00 Uhr", TimeExpression::Time(at(0, 0))),
+        ("23.59 Uhr", TimeExpression::Time(at(23, 59))),
+        ("um 14.30 Uhr", TimeExpression::Time(at(14, 30))),
+        ("morgen um 8.15 Uhr", on(DayReference::Tomorrow, at(8, 15))),
+        ("heute um 18.00 Uhr", on(DayReference::Today, at(18, 0))),
+        // Dates share the leading `<digits>.<digits>` and still parse.
+        (
+            "15.03.2024",
+            TimeExpression::Date(temps_core::StandardDate {
+                day: 15,
+                month: 3,
+                year: 2024,
+            }),
+        ),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+    for input in [
+        // Without `Uhr` it could be a date.
+        "14.30",
+        "um 14.30",
+        "morgen um 8.15",
+        // Two-digit minutes, no space around the dot, no seconds.
+        "14.5 Uhr",
+        "14.300 Uhr",
+        "14 .30 Uhr",
+        "14. 30 Uhr",
+        "14.30Uhr",
+        "14.30.15 Uhr",
+        "15.03.2024 Uhr",
+        "14.30 Uhr Uhr",
+    ] {
+        assert!(
+            parse(input, Language::German).is_err(),
+            "{input:?} must not parse"
+        );
+    }
+    for input in ["25.00 Uhr", "24.00 Uhr", "14.60 Uhr", "morgen um 14.60 Uhr"] {
+        let Err(TempsError::ParseError {
+            message, position, ..
+        }) = parse(input, Language::German)
+        else {
+            panic!("{input:?} must fail with a parse error");
+        };
+        assert!(message.contains("invalid time"), "{input:?}: {message}");
+        assert_eq!(
+            position,
+            input.find(|c: char| c.is_ascii_digit()),
+            "{input:?}: {message}"
+        );
+    }
+    assert!(parse("14.30 Uhr", Language::English).is_err());
+}

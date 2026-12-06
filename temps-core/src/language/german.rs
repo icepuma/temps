@@ -302,12 +302,13 @@ where
     ))
 }
 
-/// A clock time on the 24-hour clock: `14:30`, `9:45 Uhr`, `14:30:05`, or a
-/// whole hour, which German only writes with `Uhr`: `15 Uhr`.
+/// A clock time on the 24-hour clock: `14:30`, `9:45 Uhr`, `14:30:05`,
+/// `14.30 Uhr`, or a whole hour, which German only writes with `Uhr`: `15 Uhr`.
 ///
-/// Left-factored on the shared hour: what follows it is either `:<mm>`, with
-/// an optional `Uhr` after the minutes, or ` Uhr` directly, so the bare
-/// `15` (no time at all) is rejected rather than guessed at.
+/// Left-factored on the shared hour: what follows it is `:<mm>`, with an
+/// optional `Uhr` after the minutes, `.<mm> Uhr`, or ` Uhr` directly; the
+/// three start on disjoint tokens. The bare `15` (no time at all) and `14.30`
+/// (perhaps a date) are rejected rather than guessed at.
 fn clock_time<'t, 's: 't, I>() -> impl Parser<'t, I, Time, ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
@@ -320,8 +321,17 @@ where
         .then(punct(':').ignore_then(exactly_two_digit_number()).or_not())
         .then_ignore(uhr().or_not())
         .map(|(minute, second)| (minute, second.unwrap_or(0)));
+    // `14.30 Uhr`, the dotted form German also writes. `Uhr` is required: a
+    // bare `14.30` could be a truncated date. Against the date rule
+    // `15.03.2024` neither form succeeds on a token-prefix of the other: the
+    // time fails on the second `.` where it needs ` Uhr`, the date on ` Uhr`
+    // where it needs `.`.
+    let dotted = punct('.')
+        .ignore_then(exactly_two_digit_number())
+        .then_ignore(uhr())
+        .map(|minute| (minute, 0));
     two_digit_number()
-        .then(choice((minutes, uhr().to((0, 0)))))
+        .then(choice((minutes, dotted, uhr().to((0, 0)))))
         .validate(|(hour, (minute, second)), extra, emitter| {
             if !time_utils::is_valid_24_hour_time(hour, minute, second) {
                 emitter.emit(Rich::custom(extra.span(), "invalid time"));
