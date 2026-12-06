@@ -12,10 +12,15 @@ name: Release-plz
 # (fine-grained PAT with Contents and Pull requests read/write) to get CI on it; without the
 # secret the jobs fall back to GITHUB_TOKEN.
 #
-# Publishing uses crates.io trusted publishing: release-plz exchanges the job's OIDC token
-# (`id-token: write`) for a short-lived crates.io token, so no registry secret is stored. Each
-# crate must list this repository and `release-plz.yml` as a trusted publisher on crates.io.
-# Do not set CARGO_REGISTRY_TOKEN: when present, release-plz uses it instead.
+# Publishing uses crates.io trusted publishing: crates-io-auth-action exchanges the job's OIDC
+# token (`id-token: write`) for a short-lived crates.io token, so no registry secret is stored.
+# Each crate must list this repository and `release-plz.yml` as a trusted publisher on crates.io.
+#
+# release-plz orders publishing by normal dependencies only, but temps-chrono's dev-dependency
+# on temps-testhelpers carries a `=` version, so `cargo publish` of temps-chrono needs that
+# version on crates.io already. The step before release-plz publishes temps-testhelpers when
+# its workspace version is missing; release-plz then skips it as already published (so it gets
+# no tag or GitHub release of its own).
 #
 # No toolchain step: rustup installs the channel pinned in rust-toolchain.toml on first use, as
 # in ci.yml. The action brings a prebuilt cargo-semver-checks that reads that rustdoc format.
@@ -43,11 +48,26 @@ jobs:
           # release-plz needs the history to release from the release PR's latest commit.
           fetch-depth: 0
           persist-credentials: false
+      - uses: rust-lang/crates-io-auth-action@v1.0.6
+        id: auth
+      - name: Publish temps-testhelpers first
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "temps-testhelpers") | .version')
+          if curl -sf -A "temps-release (https://github.com/icepuma/temps)" \
+            "https://crates.io/api/v1/crates/temps-testhelpers/$version" > /dev/null; then
+            echo "temps-testhelpers $version is already on crates.io"
+          else
+            cargo publish -p temps-testhelpers
+          fi
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
       - uses: release-plz/action@v0.5
         with:
           command: release
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || secrets.GITHUB_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   release-plz-pr:
     name: Release-plz PR
