@@ -1,0 +1,67 @@
+name: Release-plz
+
+# On every push to main:
+# - `release-pr` opens or updates a PR that bumps versions and changelogs (release-plz.toml
+#   configures it, including the cargo-semver-checks run that decides major/minor/patch).
+# - `release` publishes every crate whose version is not on crates.io yet (in dependency order,
+#   so temps-testhelpers goes out before temps-chrono), then tags and creates GitHub releases.
+#   Merging the release PR is what triggers a real publish.
+#
+# Token: PRs opened with the default GITHUB_TOKEN do not trigger other workflows, so CI (the
+# required `build` check) does not run on the release PR. Add a `RELEASE_PLZ_TOKEN` secret
+# (fine-grained PAT with Contents and Pull requests read/write) to get CI on it; without the
+# secret the jobs fall back to GITHUB_TOKEN.
+#
+# No toolchain step: rustup installs the channel pinned in rust-toolchain.toml on first use, as
+# in ci.yml. The action brings a prebuilt cargo-semver-checks that reads that rustdoc format.
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  release-plz-release:
+    name: Release-plz release
+    if: ${{ github.repository_owner == 'icepuma' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    # No concurrency group here: a cancelled pending run could skip a release.
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # release-plz needs the history to release from the release PR's latest commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: release-plz/action@v0.5
+        with:
+          command: release
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || secrets.GITHUB_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  release-plz-pr:
+    name: Release-plz PR
+    if: ${{ github.repository_owner == 'icepuma' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: release-plz-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: release-plz/action@v0.5
+        with:
+          command: release-pr
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || secrets.GITHUB_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
