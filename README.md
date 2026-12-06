@@ -92,7 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 **Relative times**:
 - English: `in 5 minutes`, `2 hours ago`
-- German: `in 5 Minuten`, `vor 2 Stunden`, `in einer halben Stunde`, `vor anderthalb Tagen`, `in einer Viertelstunde`
+- German: `in 5 Minuten`, `vor 2 Stunden`, `in einer halben Stunde`, `vor anderthalb Tagen`, `in 1,5 Stunden`, `in einer Viertelstunde`
 
 **Day references**:
 - English: `today`, `yesterday`, `tomorrow`

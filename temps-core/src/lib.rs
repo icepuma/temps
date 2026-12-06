@@ -1746,8 +1746,11 @@ pub mod language {
 ///   (30 minutes), "vor einem halben Jahr" (6 months), "in einer
 ///   Viertelstunde", "in einer Dreiviertelstunde", "in anderthalb Stunden"
 ///   (90 minutes), "vor eineinhalb Tagen" (36 hours), "in zweieinhalb
-///   Stunden". Half a month or second has no exact smaller unit and is
-///   rejected
+///   Stunden", and decimals with a comma: "in 1,5 Stunden" (90 minutes),
+///   "vor 2,5 Tagen" (60 hours), "in 1,25 Jahren" (15 months). A fraction
+///   becomes the largest unit that holds it exactly, down to seconds (or to
+///   months, for years); one that no unit holds exactly, like "in einem
+///   halben Monat" or "in 0,1 Sekunden", is rejected
 /// - Days: "heute", "gestern", "morgen", "übermorgen", "Montag",
 ///   "nächsten Montag", "letzten Freitag", "diesen Mittwoch", "am kommenden
 ///   Dienstag"

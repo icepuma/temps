@@ -9,7 +9,7 @@ use crate::{
         two_digit_number, word_ci, word_cs,
     },
     error::rich_errors_to_temps_error_with_empty_hint,
-    lexer::lex,
+    lexer::{Token, lex},
     time_utils,
 };
 
@@ -22,31 +22,29 @@ use crate::{
 /// correctly capitalised spelling instead of the error an unknown word gets.
 pub struct GermanParser;
 
-fn number<'t, 's: 't, I>() -> impl Parser<'t, I, i64, ParserError<'t, 's>> + Clone
+/// `ein`/`eine`/... `zehn`: a number written as a word. Digits are parsed in
+/// [`amount_and_unit`], where they may take a decimal tail.
+fn number_word<'t, 's: 't, I>() -> impl Parser<'t, I, i64, ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
-    choice((
-        digit_number(),
-        phrases_cs([
-            ("ein", 1i64),
-            ("eine", 1),
-            ("einem", 1),
-            ("einen", 1),
-            ("einer", 1),
-            ("zwei", 2),
-            ("drei", 3),
-            ("vier", 4),
-            ("fünf", 5),
-            ("fuenf", 5),
-            ("sechs", 6),
-            ("sieben", 7),
-            ("acht", 8),
-            ("neun", 9),
-            ("zehn", 10),
-        ]),
-    ))
-    .labelled("Zahl")
+    phrases_cs([
+        ("ein", 1i64),
+        ("eine", 1),
+        ("einem", 1),
+        ("einen", 1),
+        ("einer", 1),
+        ("zwei", 2),
+        ("drei", 3),
+        ("vier", 4),
+        ("fünf", 5),
+        ("fuenf", 5),
+        ("sechs", 6),
+        ("sieben", 7),
+        ("acht", 8),
+        ("neun", 9),
+        ("zehn", 10),
+    ])
 }
 
 /// The unit nouns, capitalised as German writes them.
@@ -472,24 +470,45 @@ where
         })
 }
 
-/// Half of `unit`, `halves` times over, in the next smaller unit that holds
-/// it exactly: `RelativeTime` only carries whole amounts. Half a second or
-/// half a month has no such unit, so it gets `None`.
-fn halves_of(halves: i64, unit: TimeUnit) -> Option<(i64, TimeUnit)> {
-    let (per_half, smaller) = match unit {
-        TimeUnit::Minute => (30, TimeUnit::Second),
-        TimeUnit::Hour => (30, TimeUnit::Minute),
-        TimeUnit::Day => (12, TimeUnit::Hour),
-        TimeUnit::Week => (84, TimeUnit::Hour),
-        TimeUnit::Year => (6, TimeUnit::Month),
-        TimeUnit::Second | TimeUnit::Month => return None,
-    };
-    Some((halves * per_half, smaller))
+/// `numerator / denominator` of `unit` as a whole amount of the largest unit
+/// that holds it exactly — `RelativeTime` only carries whole amounts. A whole
+/// amount keeps its unit; otherwise it cascades week → day → hour → minute →
+/// second, or year → month. Months have no fixed length, so a fraction of a
+/// month, like one of a second, has no exact smaller unit and is an error.
+fn exact_amount(
+    numerator: i64,
+    denominator: i64,
+    unit: TimeUnit,
+) -> std::result::Result<(i64, TimeUnit), &'static str> {
+    fn gcd(a: i64, b: i64) -> i64 {
+        if b == 0 { a } else { gcd(b, a % b) }
+    }
+    let (mut numerator, mut denominator, mut unit) = (numerator, denominator, unit);
+    loop {
+        let divisor = gcd(numerator, denominator);
+        (numerator, denominator) = (numerator / divisor, denominator / divisor);
+        if denominator == 1 {
+            return Ok((numerator, unit));
+        }
+        let (factor, smaller) = match unit {
+            TimeUnit::Week => (7, TimeUnit::Day),
+            TimeUnit::Day => (24, TimeUnit::Hour),
+            TimeUnit::Hour => (60, TimeUnit::Minute),
+            TimeUnit::Minute => (60, TimeUnit::Second),
+            TimeUnit::Year => (12, TimeUnit::Month),
+            TimeUnit::Second => return Err("not a whole number of seconds, the smallest unit"),
+            TimeUnit::Month => {
+                return Err("not a whole number of months, and months have no exact smaller unit");
+            }
+        };
+        numerator = numerator.checked_mul(factor).ok_or("number too large")?;
+        unit = smaller;
+    }
 }
 
 /// `einer halben Stunde`, `einem halben Jahr`: dative, as `in` and `vor`
-/// require. Second and month are listed only so `halves_of` can reject them
-/// with a reason.
+/// require. Second and month are listed only so `exact_amount` can reject
+/// them with a reason.
 const HALF_UNITS: [(&str, TimeUnit); 7] = [
     ("einer halben Sekunde", TimeUnit::Second),
     ("einer halben Minute", TimeUnit::Minute),
@@ -531,41 +550,121 @@ const DATIVE_PLURAL_UNITS: [(&str, TimeUnit); 7] = [
     ("Jahren", TimeUnit::Year),
 ];
 
+/// The plurals a decimal amount takes — `1,5 Stunden`, `in 2,5 Tagen` — plus
+/// the abbreviations.
+const PLURAL_UNITS: [(&str, TimeUnit); 10] = [
+    ("Sekunden", TimeUnit::Second),
+    ("Minuten", TimeUnit::Minute),
+    ("Stunden", TimeUnit::Hour),
+    ("Tage", TimeUnit::Day),
+    ("Tagen", TimeUnit::Day),
+    ("Wochen", TimeUnit::Week),
+    ("Monate", TimeUnit::Month),
+    ("Monaten", TimeUnit::Month),
+    ("Jahre", TimeUnit::Year),
+    ("Jahren", TimeUnit::Year),
+];
+
+/// At most this many digits after a decimal comma, so `10^k` fits an `i64`
+/// with room to spare.
+const MAX_DECIMAL_PLACES: usize = 9;
+
 /// The amount and unit after `in` / `vor`: `5 Minuten`, `einer Woche`, or a
 /// fraction, re-expressed exactly in a smaller unit — `einer halben Stunde`
 /// is 30 minutes, `anderthalb Tagen` 36 hours, `einer Viertelstunde` 15
-/// minutes.
+/// minutes, `1,25 Stunden` 75 minutes.
 ///
 /// The fractions share their leading `einer`/`einem` with the whole-number
 /// form, but that form fails on `halben` / `Viertelstunde` rather than
-/// succeeding on a prefix, so the alternatives cannot shadow each other.
+/// succeeding on a prefix, so the alternatives cannot shadow each other. A
+/// decimal comma is a tail of the digit amount, not a sibling rule, so `1`
+/// cannot commit before `,5`.
 fn amount_and_unit<'t, 's: 't, I>()
 -> impl Parser<'t, I, (i64, TimeUnit), ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
+    // Each alternative yields `(numerator, denominator, unit)` and the span
+    // of its amount, which is where an inexact fraction's diagnostic points.
     let halves = choice((
         phrases_cs(HALF_UNITS).map(|unit| (1, unit)),
         phrases_cs(AND_A_HALF)
             .then_ignore(space())
             .then(phrases_cs(DATIVE_PLURAL_UNITS)),
     ))
-    .validate(|(halves, unit), extra, emitter| {
-        halves_of(halves, unit).unwrap_or_else(|| {
-            emitter.emit(Rich::custom(
-                extra.span(),
-                "half a second or month is not a whole number of any smaller unit",
-            ));
-            (0, unit)
-        })
-    });
+    .map_with(|(halves, unit), extra| ((halves, 2, unit), extra.span()));
     let quarter_hours = phrases_cs([("einer Viertelstunde", 15), ("einer Dreiviertelstunde", 45)])
-        .map(|minutes| (minutes, TimeUnit::Minute));
+        .map_with(|minutes, extra| ((minutes, 1, TimeUnit::Minute), extra.span()));
+    let decimal_places = select! { Token::Number(digits) => digits }
+        .labelled("Nachkommastellen")
+        .validate(|digits: &str, extra, emitter| {
+            if digits.len() > MAX_DECIMAL_PLACES {
+                emitter.emit(Rich::custom(
+                    extra.span(),
+                    format!("at most {MAX_DECIMAL_PLACES} decimal places"),
+                ));
+                return (0, 1);
+            }
+            // At most nine digits: both parses and the power fit an i64.
+            let places = u32::try_from(digits.len()).unwrap_or(0);
+            (digits.parse::<i64>().unwrap_or(0), 10i64.pow(places))
+        });
+    let plural_unit = choice((
+        phrases_cs(PLURAL_UNITS),
+        phrases_ci([
+            ("sek", TimeUnit::Second),
+            ("min", TimeUnit::Minute),
+            ("std", TimeUnit::Hour),
+        ]),
+        miscased_noun(PLURAL_UNITS),
+    ))
+    .labelled("Zeiteinheit");
+    // `1,5 Stunden`: the decimal comma is a tail of the digits, and a
+    // decimal takes the plural.
+    let decimal = punct(',')
+        .ignore_then(decimal_places)
+        .map_with(|fraction, extra| (fraction, extra.span()))
+        .then_ignore(space())
+        .then(plural_unit)
+        .map(|((fraction, span), unit)| (Some((fraction, span)), unit));
+    let whole = space().ignore_then(time_unit()).map(|unit| (None, unit));
+    let digits = digit_number()
+        .map_with(|whole, extra| (whole, extra.span()))
+        .then(choice((decimal, whole)))
+        .validate(
+            |((whole, span), (fraction, unit)): ((i64, SimpleSpan), _), _, emitter| {
+                let Some(((numerator, denominator), fraction_span)): Option<(_, SimpleSpan)> =
+                    fraction
+                else {
+                    return ((whole, 1, unit), span);
+                };
+                let span = SimpleSpan::from(span.start..fraction_span.end);
+                let amount = whole
+                    .checked_mul(denominator)
+                    .and_then(|scaled| scaled.checked_add(numerator))
+                    .unwrap_or_else(|| {
+                        emitter.emit(Rich::custom(span, "number too large"));
+                        0
+                    });
+                ((amount, denominator, unit), span)
+            },
+        );
+    let word = number_word()
+        .map_with(|amount, extra| (amount, extra.span()))
+        .then_ignore(space())
+        .then(time_unit())
+        .map(|((amount, span), unit)| ((amount, 1, unit), span));
     choice((
         halves,
         quarter_hours,
-        number().then_ignore(space()).then(time_unit()),
+        choice((digits, word)).labelled("Zahl"),
     ))
+    .validate(|((numerator, denominator, unit), span), _, emitter| {
+        exact_amount(numerator, denominator, unit).unwrap_or_else(|reason| {
+            emitter.emit(Rich::custom(span, reason));
+            (0, unit)
+        })
+    })
 }
 
 fn relative<'t, 's: 't, I>(

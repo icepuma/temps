@@ -9,7 +9,8 @@
 //! collision is possible — these tests exist to keep that true.
 
 use temps_core::{
-    DayReference, DayTime, Direction, Language, RelativeTime, Time, TimeExpression, TimeUnit, parse,
+    DayReference, DayTime, Direction, Language, RelativeTime, TempsError, Time, TimeExpression,
+    TimeUnit, parse,
 };
 
 fn parse_de(input: &str) -> TimeExpression {
@@ -504,10 +505,9 @@ fn inexact_or_ungrammatical_fractions_are_rejected() {
         "in einer halben stunde",
         "in einer viertelstunde",
         "in Anderthalb Stunden",
-        // A fraction needs `in` or `vor`, and decimals are not supported.
+        // A fraction needs `in` or `vor`.
         "einer halben Stunde",
         "anderthalb Stunden",
-        "in 1,5 Stunden",
         "in einer halben",
         "in einer Viertelstunden",
     ] {
@@ -515,5 +515,107 @@ fn inexact_or_ungrammatical_fractions_are_rejected() {
             parse(input, Language::German).is_err(),
             "{input:?} must not parse"
         );
+    }
+}
+
+// ===== Decimal relative amounts =====
+
+#[test]
+fn decimal_amounts_become_whole_amounts_of_the_largest_exact_unit() {
+    use Direction::{Future, Past};
+    use TimeUnit::{Day, Hour, Minute, Month, Second, Week, Year};
+    for (input, expected) in [
+        ("in 1,5 Stunden", relative(90, Minute, Future)),
+        ("vor 2,5 Tagen", relative(60, Hour, Past)),
+        ("in 2,5 Tage", relative(60, Hour, Future)),
+        ("in 0,5 Minuten", relative(30, Second, Future)),
+        ("in 0,5 Stunden", relative(30, Minute, Future)),
+        ("in 1,25 Stunden", relative(75, Minute, Future)),
+        ("in 1,33 Stunden", relative(4788, Second, Future)),
+        ("in 2,75 Wochen", relative(462, Hour, Future)),
+        ("in 1,5 Wochen", relative(252, Hour, Future)),
+        ("in 0,5 Wochen", relative(84, Hour, Future)),
+        ("in 0,1 Wochen", relative(1008, Minute, Future)),
+        ("vor 1,5 Jahren", relative(18, Month, Past)),
+        ("in 1,25 Jahre", relative(15, Month, Future)),
+        // A whole amount keeps its unit, however many zeros follow the comma.
+        ("in 1,0 Stunden", relative(1, Hour, Future)),
+        ("in 3,000 Tagen", relative(3, Day, Future)),
+        ("in 2,0 Wochen", relative(2, Week, Future)),
+        ("in 2,0 Jahren", relative(2, Year, Future)),
+        ("in 1,05 Stunden", relative(63, Minute, Future)),
+        ("in 1,5 std", relative(90, Minute, Future)),
+        ("in 1,5 min", relative(90, Second, Future)),
+        // Nine decimal places are allowed.
+        ("in 1,000000000 Stunden", relative(1, Hour, Future)),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn inexact_or_malformed_decimals_are_rejected() {
+    for input in [
+        // No whole number of seconds, or of months.
+        "in 0,1 Sekunden",
+        "in 2,5 Sekunden",
+        "in 1,1 Jahren",
+        "in 1,5 Monaten",
+        "in 0,001 Minuten",
+        // A decimal takes the plural.
+        "in 1,5 Stunde",
+        "in 0,5 Stunde",
+        "vor 2,5 Tag",
+        "in 1,5 stunden",
+        // The comma is not spaced, and it needs digits on both sides.
+        "in 1 ,5 Stunden",
+        "in 1, 5 Stunden",
+        "in 1,Stunden",
+        "in ,5 Stunden",
+        "in 1,5,5 Stunden",
+        "in 1,5Stunden",
+        // Number words take no decimal places.
+        "in zwei,5 Stunden",
+        // Too many decimal places, or too large.
+        "in 1,0000000000 Stunden",
+        "in 9223372036854775807,5 Stunden",
+        "in 9223372036854775807,5 Wochen",
+        // A decimal still needs `in` or `vor`.
+        "1,5 Stunden",
+    ] {
+        assert!(
+            parse(input, Language::German).is_err(),
+            "{input:?} must not parse"
+        );
+    }
+    // English has no decimal amounts, with either separator.
+    for input in ["in 1,5 hours", "in 1.5 hours", "1,5 hours ago"] {
+        assert!(
+            parse(input, Language::English).is_err(),
+            "{input:?} must not parse"
+        );
+    }
+}
+
+#[test]
+fn inexact_decimal_errors_point_at_the_amount() {
+    for (input, amount, reason) in [
+        ("in 0,1 Sekunden", "0,1", "seconds"),
+        ("vor 1,1 Jahren", "1,1", "months"),
+        ("in 1,0000000000 Stunden", "0000000000", "decimal places"),
+        (
+            "in 9223372036854775807,5 Stunden",
+            "9223372036854775807,5",
+            "too large",
+        ),
+    ] {
+        let Err(TempsError::ParseError {
+            message, position, ..
+        }) = parse(input, Language::German)
+        else {
+            panic!("{input:?} must fail with a parse error");
+        };
+        assert!(message.contains(reason), "{input:?}: {message}");
+        assert_eq!(position, input.find(amount), "{input:?}: {message}");
     }
 }
