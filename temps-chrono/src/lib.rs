@@ -89,8 +89,8 @@ use temps_core::{
     constants::{DAYS_PER_WEEK, MONTHS_PER_YEAR},
     errors::*,
     time_utils::{
-        calculate_timezone_offset_seconds, calculate_weekday_offset, convert_12_to_24_hour,
-        is_valid_time, is_valid_timezone_offset,
+        after_night, calculate_timezone_offset_seconds, calculate_weekday_offset,
+        convert_12_to_24_hour, is_valid_time, is_valid_timezone_offset,
     },
 };
 
@@ -294,7 +294,11 @@ fn day_reference_date(now: NaiveDateTime, day_ref: DayReference) -> Result<Naive
 
             let current_offset = i64::from(today.weekday().num_days_from_monday());
             let target_offset = i64::from(target_weekday.num_days_from_monday());
-            calculate_weekday_offset(current_offset, target_offset, modifier)
+            calculate_weekday_offset(
+                current_offset,
+                target_offset,
+                after_night(modifier, now.hour() < 4),
+            )
         }
         other => return Err(unsupported(&other)),
     };
@@ -618,9 +622,17 @@ impl TimeParser for ChronoProvider {
                     hour: am.hour + 12,
                     ..am
                 };
-                let am = self.parse_expression(TimeExpression::Time(am))?;
-                let pm = self.parse_expression(TimeExpression::Time(pm))?;
-                Ok(am.min(pm))
+                // At either end of the range one reading may not resolve:
+                // the other then comes next. Only if neither does is it an
+                // error, the a.m. reading's.
+                match (
+                    self.parse_expression(TimeExpression::Time(am)),
+                    self.parse_expression(TimeExpression::Time(pm)),
+                ) {
+                    (Ok(am), Ok(pm)) => Ok(am.min(pm)),
+                    (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
+                    (Err(error), Err(_)) => Err(error),
+                }
             }
             TimeExpression::TwelveHourToday(time) => {
                 // Today's a.m. reading if it is still ahead, else the p.m. one.
@@ -635,7 +647,16 @@ impl TimeParser for ChronoProvider {
                         time,
                     }))
                 };
-                let morning = today(am)?;
+                let evening = Time {
+                    hour: am.hour + 12,
+                    ..am
+                };
+                // At the start of the range the morning may not resolve; the
+                // evening then still can.
+                let morning = match today(am) {
+                    Ok(morning) => morning,
+                    Err(error) => return today(evening).map_err(|_| error),
+                };
                 let now = self.local_now()?;
                 let requested = now.date_naive().and_time(wall_time(&am)?);
                 if !has_passed(morning, requested, now) {
@@ -643,10 +664,7 @@ impl TimeParser for ChronoProvider {
                 } else if let Some(later) = later_in_fold(morning).filter(|later| *later >= now) {
                     Ok(later)
                 } else {
-                    let evening = today(Time {
-                        hour: am.hour + 12,
-                        ..am
-                    })?;
+                    let evening = today(evening)?;
                     // The evening's second pass through a repeated hour, if
                     // that is still ahead; otherwise the evening, even passed.
                     Ok(later_in_fold(evening)
@@ -670,7 +688,12 @@ impl TimeParser for ChronoProvider {
                 // Today, past the first pass through a repeated hour: the
                 // second pass, if that is still ahead.
                 Ok(later_in_fold(resolved)
-                    .filter(|later| date == now.date_naive() && resolved < now && *later >= now)
+                    .filter(|later| {
+                        // An explicit day's 00:00 is its first instant, even
+                        // where a fold repeats midnight.
+                        let midnight = resolved.naive_local().time() == NaiveTime::MIN;
+                        !midnight && date == now.date_naive() && resolved < now && *later >= now
+                    })
                     .unwrap_or(resolved))
             }
             TimeExpression::LaterToday => {

@@ -961,7 +961,6 @@ fn a_part_of_the_day_takes_a_clock_time_and_reads_it() {
     use DayReference::{AfterNight, Today, Yesterday};
     let weekday = |day, modifier| DayReference::Weekday { day, modifier };
     use temps_core::Weekday::{Friday, Monday, Saturday};
-    use temps_core::WeekdayModifier::Next;
     for (input, expected) in [
         // The part of the day takes `um` as its own tail.
         ("heute Abend um 20 Uhr", on(Today, at(20, 0))),
@@ -1005,7 +1004,10 @@ fn a_part_of_the_day_takes_a_clock_time_and_reads_it() {
         ("vorgestern Nacht um 3 Uhr", on(Yesterday, at(3, 0))),
         (
             "Freitagnacht um 2 Uhr",
-            on(weekday(Saturday, Some(Next)), at(2, 0)),
+            on(
+                weekday(Saturday, Some(temps_core::WeekdayModifier::AfterNight)),
+                at(2, 0),
+            ),
         ),
         // `Vormittag`, standalone and as a compound.
         ("heute Vormittag", on(Today, at(10, 0))),
@@ -2103,7 +2105,7 @@ fn sums_combine_exact_fractions() {
     ] {
         assert_eq!(parse_de(input), expected, "{input:?}");
     }
-    let message = parse("in einem Jahr 1,5 Tagen", Language::German)
+    let message = parse("in einem Jahr einer halben Woche", Language::German)
         .unwrap_err()
         .to_string();
     assert!(!message.contains("`und`"), "{message}");
@@ -2225,7 +2227,10 @@ fn night_compounds_take_feminine_modifiers() {
         // A bare night's small hours fall on the next weekday.
         (
             "diese Sonntagnacht um 2",
-            on(weekday(Monday, Some(Next)), at(2, 0)),
+            on(
+                weekday(Monday, Some(temps_core::WeekdayModifier::AfterNight)),
+                at(2, 0),
+            ),
         ),
         (
             "nächsten Freitagabend",
@@ -2293,7 +2298,6 @@ fn a_night_of_a_named_week_runs_into_its_next_day() {
         assert_eq!(parse_de(input), expected, "{input:?}");
     }
     for (input, reason) in [
-        ("übernächste Woche Sonntagnacht um 2", "write its date"),
         ("nächste Freitagnacht um 2", "Samstag after that Freitag"),
         (
             "übernächsten Freitag um Mitternacht",
@@ -2408,7 +2412,7 @@ fn round_eight_diagnostics_address_the_real_problem() {
         parse_de("In ein paar Minuten"),
         relative(2, TimeUnit::Minute, Direction::Future)
     );
-    let message = parse("am 15. März abends", Language::German)
+    let message = parse("am 15. März 2024 am Abend", Language::German)
         .unwrap_err()
         .to_string();
     assert!(!message.contains("2-digit"), "{message}");
@@ -2469,8 +2473,8 @@ fn sums_merge_into_one_unit_where_they_can() {
             sum((2, Day), (750, Minute), Future),
         ),
         (
-            "in 1 Woche und 1,5 Tagen",
-            sum((8, Day), (12, Hour), Future),
+            "in 1 Woche und einem halben Tag",
+            sum((1, TimeUnit::Week), (12, Hour), Future),
         ),
         (
             "in einem halben Tag und 3 Stunden",
@@ -2479,7 +2483,7 @@ fn sums_merge_into_one_unit_where_they_can() {
     ] {
         assert_eq!(parse_de(input), expected, "{input:?}");
     }
-    rejects_with("in einem Jahr und 1,5 Tagen", "fewer units");
+    rejects_with("in einem Jahr und einer halben Woche", "fewer units");
 }
 
 /// `übermorgen` counts from the same night as `morgen`.
@@ -2502,4 +2506,225 @@ fn uebermorgen_reads_after_the_night_too() {
         assert_eq!(parse_de(input), expected, "{input:?}");
     }
     assert_eq!(day("übermorgen"), DayAfterTomorrow);
+}
+
+/// A weekday night without a week is the current or next one: the backend
+/// takes today when the night is still running (before 04:00).
+#[test]
+fn a_bare_weekday_night_is_the_one_running_or_next() {
+    use temps_core::Weekday::Saturday;
+    use temps_core::WeekdayModifier::{AfterNight, This};
+    for input in [
+        "Freitagnacht um 2",
+        "diese Freitagnacht um 2",
+        "in der Freitagnacht um 2",
+        "In der Freitagnacht um 2",
+    ] {
+        assert_eq!(
+            parse_de(input),
+            on(weekday(Saturday, Some(AfterNight)), at(2, 0)),
+            "{input:?}"
+        );
+    }
+    assert_eq!(
+        parse_de("diese Woche Freitagnacht um 2"),
+        on(weekday(Saturday, Some(This)), at(2, 0))
+    );
+    assert!(matches!(
+        parse_de("So um acht"),
+        TimeExpression::DayTime(DayTime {
+            day: DayReference::Weekday {
+                day: temps_core::Weekday::Sunday,
+                modifier: None
+            },
+            ..
+        })
+    ));
+}
+
+/// Week forms with `in <n> Wochen am`, `vorletzte Woche` and `der` after a
+/// weekday.
+#[test]
+fn round_nine_week_forms() {
+    use temps_core::Weekday::Friday;
+    use temps_core::WeekdayModifier::{NextWeek, WeekAfterNext, WeekBeforeLast, WeeksAhead};
+    for (input, expected) in [
+        ("in einer Woche am Freitag", weekday(Friday, Some(NextWeek))),
+        (
+            "in 2 Wochen am Freitag",
+            weekday(Friday, Some(WeekAfterNext)),
+        ),
+        (
+            "in 3 Wochen am Freitag",
+            weekday(Friday, Some(WeeksAhead(3))),
+        ),
+        (
+            "vorletzte Woche Freitag",
+            weekday(Friday, Some(WeekBeforeLast)),
+        ),
+        (
+            "Freitag vorletzter Woche",
+            weekday(Friday, Some(WeekBeforeLast)),
+        ),
+    ] {
+        assert_eq!(day(input), expected, "{input:?}");
+    }
+    assert_eq!(
+        parse_de("in drei Wochen am Freitag um 8"),
+        on(weekday(Friday, Some(WeeksAhead(3))), at(8, 0))
+    );
+    assert!(matches!(
+        parse_de("Freitag, der 1. März 2024"),
+        TimeExpression::Date(_)
+    ));
+    for (input, reason) in [
+        ("in 0 Wochen am Freitag", "zero weeks"),
+        ("in 14 Tagen am Freitag", "count whole weeks"),
+        (
+            "am Freitag, der 1. März 2024",
+            "after `am` write `dem` or `den`",
+        ),
+        ("Freitag, dem 1. März 2024", "write `den` here"),
+        (
+            "nächste Woche am Freitagnacht",
+            "`Nacht` is feminine: write `in der Freitagnacht`",
+        ),
+        (
+            "diese Woche am Sonntagnacht um 2",
+            "`Nacht` is feminine: write `in der Sonntagnacht`",
+        ),
+    ] {
+        rejects_with(input, reason);
+    }
+}
+
+/// Quarter years and quarter hours join a sum by their converted amount; a
+/// date takes a part-of-day adverb at its default hour.
+#[test]
+fn quarters_sum_and_dates_take_a_part_adverb() {
+    use Direction::Future;
+    use TimeUnit::{Hour, Minute, Month};
+    for (input, expected) in [
+        (
+            "in einem Vierteljahr und 2 Monaten",
+            relative(5, Month, Future),
+        ),
+        (
+            "in einem Dreivierteljahr und 2 Monaten",
+            relative(11, Month, Future),
+        ),
+        ("in einem viertel Jahr", relative(3, Month, Future)),
+        ("in einem dreiviertel Jahr", relative(9, Month, Future)),
+        (
+            "in einer Stunde und einer Viertelstunde",
+            sum((1, Hour), (15, Minute), Future),
+        ),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+    assert_eq!(
+        parse_de("am 15. März abends"),
+        TimeExpression::YearlessDate {
+            day: 15,
+            month: 3,
+            time: Some(at(18, 0))
+        }
+    );
+    assert!(matches!(
+        parse_de("15.03.2024 abends"),
+        TimeExpression::Absolute(temps_core::AbsoluteTime {
+            hour: Some(18),
+            minute: Some(0),
+            ..
+        })
+    ));
+    rejects_with("15.03.2024 xyz", "Tageszeit");
+}
+
+/// Without an exact conversion a second part must stay below the first unit;
+/// a fraction's sum that makes a whole unit says so; the second part is whole.
+#[test]
+fn round_nine_sum_rules() {
+    for (input, reason) in [
+        ("in einem Monat und 28 Tagen", "makes a Monat or more"),
+        ("in einem Monat und 4 Wochen", "makes a Monat or more"),
+        ("in einem Jahr und 365 Tagen", "makes a Jahr or more"),
+        ("in einem Jahr und 52 Wochen", "makes a Jahr or more"),
+        (
+            "in einer halben Stunde und 30 Minuten",
+            "write `in 1 Stunde`",
+        ),
+        ("in 1,5 Tagen und 12 Stunden", "write `in 2 Tagen`"),
+        (
+            "in einer halben Stunde und 40 Minuten",
+            "write `in 1 Stunde und 10 Minuten`",
+        ),
+        (
+            "in 2 Stunden und 30,5 Minuten",
+            "write the second amount as a whole number",
+        ),
+    ] {
+        rejects_with(input, reason);
+    }
+    for input in ["in einem Monat und 3 Tagen", "in einem Jahr und 51 Wochen"] {
+        assert!(matches!(parse_de(input), TimeExpression::RelativeSum(_)));
+    }
+}
+
+/// Function words are lower-case inside the input; the sentence's first word
+/// may be capitalised.
+#[test]
+fn function_words_are_lower_case_after_the_first_word() {
+    for (input, reason) in [
+        ("Freitag In 2 Wochen", "write `in`: it is lower-case here"),
+        ("in 2 Stunden Und 30 Minuten", "write `und`"),
+        ("Freitag, DEN 1. März 2024", "write `den`"),
+        ("morgen UM 8", "write `um`"),
+        ("Freitag Nächster Woche", "write `nächster`"),
+        (
+            "Freitag in 2 Wochen Abend",
+            "give a time, not a part of the day",
+        ),
+    ] {
+        rejects_with(input, reason);
+    }
+    for input in [
+        "Heute Abend",
+        "Morgen um 8",
+        "Um 8",
+        "Am Freitag",
+        "Nächsten Freitag",
+        "Viertel nach acht",
+        "um viertel acht",
+        "Vor 5 Minuten",
+        "Halb acht",
+        "Diese Woche Freitag",
+        "Jetzt",
+        "heute Morgen",
+        "IN 5 Minuten",
+    ] {
+        assert!(parse(input, Language::German).is_ok(), "{input:?}");
+    }
+}
+
+#[test]
+fn round_nine_diagnostics() {
+    for (input, reason) in [
+        ("nächste Woche", "`nächste Woche Freitag`"),
+        ("letzte Woche", "`letzte Woche Freitag`"),
+        ("heute Abend, acht", "write `um acht` or `acht Uhr`"),
+        ("eine Stunde", "needs `in` or `vor`"),
+        ("eine halbe Stunde", "needs `in` or `vor`"),
+        (
+            "in der nächste Freitagnacht",
+            "write `in der nächsten Freitagnacht`",
+        ),
+        ("Freitag vor 2 Wochen", "in <n> Wochen"),
+    ] {
+        rejects_with(input, reason);
+    }
+    let message = parse("heute Abend, acht", Language::German)
+        .unwrap_err()
+        .to_string();
+    assert!(!message.contains("12 Uhr"), "{message}");
 }
