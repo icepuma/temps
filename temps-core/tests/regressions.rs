@@ -239,18 +239,16 @@ fn timezone_offsets_round_trip_across_the_sign_boundary() {
 /// and so rejected `Nächsten`. (The weekday *noun* stays case-sensitive by
 /// design — `Montag` is a proper noun — so only the modifier varies here.)
 #[test]
-fn german_modifiers_parse_whatever_their_case() {
+fn german_modifiers_take_a_sentence_initial_capital_only() {
     let expected = TimeExpression::Day(DayReference::Weekday {
         day: Weekday::Monday,
         modifier: Some(WeekdayModifier::Next),
     });
-    for input in [
-        "Nächsten Montag",
-        "nächsten Montag",
-        "NÄCHSTEN Montag",
-        "nÄcHsTeN Montag",
-    ] {
+    for input in ["Nächsten Montag", "nächsten Montag"] {
         assert_eq!(parse_de(input), expected, "mismatch for {input:?}");
+    }
+    for input in ["NÄCHSTEN Montag", "nÄcHsTeN Montag"] {
+        assert!(parse(input, Language::German).is_err(), "{input:?}");
     }
 }
 
@@ -259,7 +257,7 @@ fn german_modifiers_parse_whatever_their_case() {
 #[test]
 fn german_next_and_last_accept_the_same_cases() {
     // The weekday abbreviation is capitalised like its noun (`Mo`, not `MO`).
-    for case in ["NÄCHSTEN Mo", "nächsten Mo", "Nächsten Mo"] {
+    for case in ["nächsten Mo", "Nächsten Mo"] {
         assert_eq!(
             parse_de(case),
             TimeExpression::Day(DayReference::Weekday {
@@ -269,7 +267,7 @@ fn german_next_and_last_accept_the_same_cases() {
             "mismatch for {case:?}"
         );
     }
-    for case in ["LETZTEN Mo", "letzten Mo", "Letzten Mo"] {
+    for case in ["letzten Mo", "Letzten Mo"] {
         assert_eq!(
             parse_de(case),
             TimeExpression::Day(DayReference::Weekday {
@@ -278,6 +276,10 @@ fn german_next_and_last_accept_the_same_cases() {
             }),
             "mismatch for {case:?}"
         );
+    }
+    // All-caps fails for both alike (`Ä` uppercased with the rest).
+    for case in ["NÄCHSTEN Mo", "LETZTEN Mo"] {
+        assert!(parse(case, Language::German).is_err(), "{case:?}");
     }
 }
 

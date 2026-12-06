@@ -101,7 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 **Weekdays**:
 - English: `monday`/`mon`, `tuesday`/`tue`, etc.
 - Modifiers: `next monday`, `last friday`
-- German: `Montag`/`Mo`, `Dienstag`/`Di`, etc. (capitalised, like the nouns; function words such as `um`, `in`, `nächsten` are lower-case except as the first word)
+- German: `Montag`/`Mo`, `Dienstag`/`Di`, etc. (capitalised, like the nouns; function words such as `um`, `in`, `nächsten` are lower-case, though the first word may start with a capital; never all-caps)
 - Modifiers: `nächsten Montag` (the next Monday after today), `übernächsten Montag` (the one after that), `letzten Freitag`, `vorigen Freitag`, `Freitag nächste Woche` / `nächste Woche Freitag` (Friday of next week), `letzte Woche Freitag`, `übernächste Woche Freitag`, `diese Woche Freitag` / `Freitag dieser Woche` (this week's, perhaps past), `vorletzten Freitag`, `Freitag in 2 Wochen`, `in 2 Wochen am Freitag` (Friday of the week after next), `vorletzte Woche Freitag`, `nächste Freitagnacht` (`Nacht` is feminine), `in der Freitagnacht`, `Freitagnacht um 2` (said Saturday at 01:30, today 02:00)
 
 **Time formats**:

@@ -3182,9 +3182,9 @@ const FUNCTION_WORDS: [&str; 23] = [
     "paar",
 ];
 
-/// A hint for each function word after the first word that is not written
-/// lower-case (see [`FUNCTION_WORDS`]; the weekday and week modifiers count
-/// too).
+/// A hint for each function word that is not written lower-case (see
+/// [`FUNCTION_WORDS`]; the weekday and week modifiers count too). The first
+/// word may start with a capital, as a sentence does, but not be all-caps.
 fn miscased_function_words<'s>(tokens: &[(Token<'s>, SimpleSpan)]) -> Vec<Rich<'s, Token<'s>>> {
     let modifiers = BARE_MODIFIERS
         .iter()
@@ -3194,14 +3194,15 @@ fn miscased_function_words<'s>(tokens: &[(Token<'s>, SimpleSpan)]) -> Vec<Rich<'
     tokens
         .iter()
         .filter(|(token, _)| matches!(token, Token::Word(_)))
-        .skip(1)
-        .filter_map(|(token, span)| {
+        .enumerate()
+        .filter_map(|(index, (token, span))| {
             let Token::Word(word) = token else {
                 return None;
             };
             let lower: String = crate::common::composed(&word.to_lowercase()).collect();
             let composed: String = crate::common::composed(word).collect();
-            (composed != lower && words.contains(&lower.as_str()))
+            let sentence_start = index == 0 && composed.chars().skip(1).all(|c| !c.is_uppercase());
+            (composed != lower && !sentence_start && words.contains(&lower.as_str()))
                 .then(|| Rich::custom(*span, format!("write `{lower}`: it is lower-case here")))
         })
         .collect()

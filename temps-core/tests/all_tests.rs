@@ -151,7 +151,6 @@ fn test_mixed_case() {
     let test_cases = vec![
         ("NOW", Language::English),
         ("Now", Language::English),
-        ("JETZT", Language::German),
         ("Jetzt", Language::German),
     ];
 
@@ -161,6 +160,8 @@ fn test_mixed_case() {
         let expr = result.unwrap();
         assert_eq!(expr, TimeExpression::Now);
     }
+    // German is strict about case: a capital to start the sentence, not all-caps.
+    assert!(parse("JETZT", Language::German).is_err());
 }
 
 // ===== Comprehensive Expression Parsing Tests =====
@@ -1005,9 +1006,8 @@ fn test_day_shortcuts_german() {
         ("heute", TimeExpression::Day(DayReference::Today)),
         ("morgen", TimeExpression::Day(DayReference::Tomorrow)),
         ("gestern", TimeExpression::Day(DayReference::Yesterday)),
-        ("HEUTE", TimeExpression::Day(DayReference::Today)),
+        ("Heute", TimeExpression::Day(DayReference::Today)),
         ("Morgen", TimeExpression::Day(DayReference::Tomorrow)),
-        ("GESTERN", TimeExpression::Day(DayReference::Yesterday)),
     ];
 
     for (input, expected) in test_cases {
@@ -1015,6 +1015,10 @@ fn test_day_shortcuts_german() {
         assert!(result.is_ok(), "Failed to parse: {input}");
         let parsed = result.unwrap();
         assert_eq!(parsed, expected, "Mismatch for input: {input}");
+    }
+    // A sentence-initial capital is fine; all-caps is not.
+    for input in ["HEUTE", "GESTERN"] {
+        assert!(parse(input, Language::German).is_err(), "{input:?}");
     }
 }
 
