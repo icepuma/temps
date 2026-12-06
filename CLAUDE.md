@@ -139,14 +139,16 @@ The `just check` command performs the following in order:
 2. `just lint` - Runs `cargo clippy --workspace --all-targets --all-features -- -D warnings`, so any clippy or compiler warning fails it
 3. `just test` - Runs `cargo nextest run --workspace --all-features` for all tests
 4. `just doc-test` - Runs `cargo test --doc --workspace --all-features` (nextest does not run doctests), including the README blocks through `temps-readme-check`
-5. `just examples` - Runs both chrono and jiff examples to ensure they compile and execute
+5. `just doc` - Runs `cargo doc --no-deps --workspace --all-features` with `RUSTDOCFLAGS="-D warnings"`, so broken intra-doc links and stray HTML in doc comments (`<Tag>`) fail it
+6. `just examples` - Runs both chrono and jiff examples to ensure they compile and execute
 
 Available Just commands:
-- `just` or `just check` - Run complete check (format, lint, test, doc-test, examples)
+- `just` or `just check` - Run complete check (format, lint, test, doc-test, doc, examples)
 - `just format` - Format all code
 - `just lint` - Run clippy on every target with every feature, denying warnings
 - `just test` - Run all tests with nextest
 - `just doc-test` - Run doctests only (crate docs and the README)
+- `just doc` - Build the API docs, denying warnings
 - `just examples` - Run all examples
 - `just example-chrono` - Run chrono example only
 - `just example-jiff` - Run jiff example only
