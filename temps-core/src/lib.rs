@@ -109,6 +109,14 @@ pub enum TimeExpression {
     /// next, each taken as a bare [`Time`](TimeExpression::Time) would be:
     /// "halb acht" asked at 10:00 is 19:30 today, asked at 06:00 07:30 today.
     TwelveHourTime(Time),
+    /// A 12-hour time said with "today" (German "heute um halb acht"); it
+    /// never leaves today.
+    ///
+    /// `hour` is 1-12 as in [`TwelveHourTime`](TimeExpression::TwelveHourTime).
+    /// Resolves to today's a.m. reading if it has not passed yet, otherwise
+    /// to today's p.m. reading, even once that has passed too: "heute um halb
+    /// acht" is 07:30 at 06:00, 19:30 at 10:00 and still 19:30 at 21:00.
+    TwelveHourToday(Time),
     /// Two relative amounts in the same direction, applied one after the
     /// other, the larger unit first (e.g. German "in 2,5 Tagen" = 2 days,
     /// then 12 hours; "in 3 Stunden und 20 Minuten").
@@ -1830,8 +1838,10 @@ pub mod language {
 ///   a part of the day takes a time: "heute Abend um 20 Uhr", "morgen früh um
 ///   7 Uhr", "Montagabend um 20 Uhr"
 /// - How a day reads a clock time: digits stay on the 24-hour clock ("morgen
-///   um 8 Uhr" is 08:00). A 12-hour form after "heute" is whichever reading
-///   comes next, as on its own ("heute um halb acht" at 10:00 is 19:30);
+///   um 8 Uhr" is 08:00). A 12-hour form after "heute" is
+///   [`TimeExpression::TwelveHourToday`]: whichever of today's readings has
+///   not passed yet, otherwise the evening one ("heute um halb acht" is 19:30
+///   at 10:00 and at 21:00);
 ///   after any other day it is read in the daytime, 7-11 a.m., 12 noon, 1-6
 ///   p.m. ("morgen um halb vier" is 15:30, "morgen um halb acht" 07:30). A
 ///   part of the day reads any hour of 1-12, digits included, and an hour it

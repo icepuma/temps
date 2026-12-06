@@ -512,6 +512,29 @@ impl TimeParser for JiffProvider {
                 let pm = self.parse_expression(TimeExpression::Time(pm))?;
                 Ok(am.min(pm))
             }
+            TimeExpression::TwelveHourToday(time) => {
+                // Today's a.m. reading if it is still ahead, else the p.m. one.
+                let am = temps_core::Time {
+                    hour: time.hour % 12,
+                    meridiem: None,
+                    ..time
+                };
+                let today = |time| {
+                    self.parse_expression(TimeExpression::DayTime(temps_core::DayTime {
+                        day: DayReference::Today,
+                        time,
+                    }))
+                };
+                let morning = today(am)?;
+                if morning >= self.now() {
+                    Ok(morning)
+                } else {
+                    today(temps_core::Time {
+                        hour: am.hour + 12,
+                        ..am
+                    })
+                }
+            }
             TimeExpression::RelativeSum([first, second]) => {
                 let first = self.parse_expression(TimeExpression::Relative(first))?;
                 Self::at(first).parse_expression(TimeExpression::Relative(second))

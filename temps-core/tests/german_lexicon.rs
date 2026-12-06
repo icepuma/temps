@@ -916,10 +916,10 @@ fn a_twelve_hour_time_is_read_by_what_surrounds_it() {
         ("morgen um halb sieben", on(Tomorrow, at(18, 30))),
         ("morgen um halb zwölf", on(Tomorrow, at(11, 30))),
         ("Montag um Viertel nach acht", on(monday, at(8, 15))),
-        // After `heute`, whichever reading comes next.
+        // After `heute`, the reading still ahead today, else the evening one.
         (
             "heute um Viertel vor sieben",
-            TimeExpression::TwelveHourTime(at(6, 45)),
+            TimeExpression::TwelveHourToday(at(6, 45)),
         ),
         // Digits after a day stay on the 24-hour clock.
         ("morgen um 3 Uhr", on(Tomorrow, at(3, 0))),
@@ -1138,9 +1138,9 @@ fn rejects_with(input: &str, reason: &str) {
     assert!(message.contains(reason), "{input:?}: {message}");
 }
 
-/// `heute um halb acht` is whichever 7:30 comes next, not this morning's.
+/// `heute um halb acht` is today's 7:30 that has not passed, else this evening's.
 #[test]
-fn heute_takes_whichever_twelve_hour_reading_comes_next() {
+fn heute_keeps_a_twelve_hour_time_on_today() {
     for (input, expected) in [
         ("heute um halb acht", at(7, 30)),
         ("heute um acht Uhr", at(8, 0)),
@@ -1148,7 +1148,7 @@ fn heute_takes_whichever_twelve_hour_reading_comes_next() {
     ] {
         assert_eq!(
             parse_de(input),
-            TimeExpression::TwelveHourTime(expected),
+            TimeExpression::TwelveHourToday(expected),
             "{input:?}"
         );
     }
