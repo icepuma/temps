@@ -258,7 +258,8 @@ fn german_modifiers_parse_whatever_their_case() {
 /// other must accept too, including uppercased umlauts (`ä` -> `Ä`).
 #[test]
 fn german_next_and_last_accept_the_same_cases() {
-    for case in ["NÄCHSTEN MO", "nächsten Mo", "Nächsten MO"] {
+    // The weekday abbreviation is capitalised like its noun (`Mo`, not `MO`).
+    for case in ["NÄCHSTEN Mo", "nächsten Mo", "Nächsten Mo"] {
         assert_eq!(
             parse_de(case),
             TimeExpression::Day(DayReference::Weekday {
@@ -268,7 +269,7 @@ fn german_next_and_last_accept_the_same_cases() {
             "mismatch for {case:?}"
         );
     }
-    for case in ["LETZTEN MO", "letzten Mo", "Letzten MO"] {
+    for case in ["LETZTEN Mo", "letzten Mo", "Letzten Mo"] {
         assert_eq!(
             parse_de(case),
             TimeExpression::Day(DayReference::Weekday {
@@ -1010,8 +1011,8 @@ fn a_miscased_german_noun_is_rejected_with_a_capitalisation_hint() {
 }
 
 /// The hint is for real nouns only. A word that is no noun in any case keeps
-/// the plain category diagnostic, and correctly cased nouns and the
-/// case-insensitive abbreviations still parse.
+/// the plain category diagnostic, and correctly cased nouns and
+/// abbreviations still parse.
 #[test]
 fn the_capitalisation_hint_changes_no_verdict() {
     for input in ["nächsten Blah", "in 5 Blah", "nächsten Montg", "blah"] {
@@ -1025,7 +1026,7 @@ fn the_capitalisation_hint_changes_no_verdict() {
     for input in [
         "nächsten Montag",
         "Montag",
-        "nächsten MO",
+        "nächsten Mo",
         "in 5 Minuten",
         "in 5 Min",
         "vor 2 Tagen",

@@ -1134,11 +1134,11 @@ de	day with time	ERR
 en	day with time	ERR
 de	days	ERR
 en	days	ERR
-de	di	Day(Weekday { day: Tuesday, modifier: None })
+de	di	ERR
 en	di	ERR
 de	digit	ERR
 en	digit	ERR
-de	do	Day(Weekday { day: Thursday, modifier: None })
+de	do	ERR
 en	do	ERR
 de	drei	ERR
 en	drei	ERR
@@ -1176,7 +1176,7 @@ de	fortnight	ERR
 en	fortnight	Relative(RelativeTime { amount: 2, unit: Week, direction: Future })
 de	four	ERR
 en	four	ERR
-de	fr	Day(Weekday { day: Friday, modifier: None })
+de	fr	ERR
 en	fr	ERR
 de	fraction length is capped at 9 digits	ERR
 en	fraction length is capped at 9 digits	ERR
@@ -2092,7 +2092,7 @@ de	letzten Freitag	Day(Weekday { day: Friday, modifier: Some(Last) })
 en	letzten Freitag	ERR
 de	m	ERR
 en	m	ERR
-de	mi	Day(Weekday { day: Wednesday, modifier: None })
+de	mi	ERR
 en	mi	ERR
 de	midnight	ERR
 en	midnight	Time(Time { hour: 0, minute: 0, second: 0, meridiem: None })
@@ -2106,7 +2106,7 @@ de	minutes	ERR
 en	minutes	ERR
 de	minuts	ERR
 en	minuts	ERR
-de	mo	Day(Weekday { day: Monday, modifier: None })
+de	mo	ERR
 en	mo	ERR
 de	mon	ERR
 en	mon	Day(Weekday { day: Monday, modifier: None })
@@ -2284,7 +2284,7 @@ de	quarter to noon	ERR
 en	quarter to noon	Time(Time { hour: 11, minute: 45, second: 0, meridiem: None })
 de	s	ERR
 en	s	ERR
-de	sa	Day(Weekday { day: Saturday, modifier: None })
+de	sa	ERR
 en	sa	ERR
 de	sat	ERR
 en	sat	Day(Weekday { day: Saturday, modifier: None })
@@ -2308,7 +2308,7 @@ de	sieben	ERR
 en	sieben	ERR
 de	six	ERR
 en	six	ERR
-de	so	Day(Weekday { day: Sunday, modifier: None })
+de	so	ERR
 en	so	ERR
 de	standalone (tonight, EOD)	ERR
 en	standalone (tonight, EOD)	ERR

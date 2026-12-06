@@ -16,8 +16,8 @@ use crate::{
 /// Parser for German natural language time expressions.
 ///
 /// German nouns (e.g., "Sekunden", "Minuten") are matched case-sensitively
-/// to follow German orthographic rules, while abbreviations (e.g., "sek", "min")
-/// are matched case-insensitively for convenience. A noun in the wrong case
+/// to follow German orthographic rules, and so are the abbreviations, in the
+/// spellings German uses ("min" or "Min.", "Mo" or "Mo."). A noun in the wrong case
 /// (`montag`, `MINUTEN`) is still rejected, but with a hint naming the
 /// correctly capitalised spelling instead of the error an unknown word gets.
 /// An abbreviation may follow the digits directly (`in 5min`, `vor 2h`); a
@@ -271,14 +271,17 @@ where
 {
     choice((
         phrases_cs(WEEKDAY_NOUNS),
-        phrases_ci([
-            ("mo", Weekday::Monday),
-            ("di", Weekday::Tuesday),
-            ("mi", Weekday::Wednesday),
-            ("do", Weekday::Thursday),
-            ("fr", Weekday::Friday),
-            ("sa", Weekday::Saturday),
-            ("so", Weekday::Sunday),
+        // Capitalised like the nouns they shorten: lower-case `so` is the
+        // adverb (`so um 8`, "around 8"), so `mo`, `so` and `SO` are no
+        // weekdays.
+        phrases_cs([
+            ("Mo", Weekday::Monday),
+            ("Di", Weekday::Tuesday),
+            ("Mi", Weekday::Wednesday),
+            ("Do", Weekday::Thursday),
+            ("Fr", Weekday::Friday),
+            ("Sa", Weekday::Saturday),
+            ("So", Weekday::Sunday),
         ])
         .then_ignore(punct('.').or_not()),
         miscased_noun(WEEKDAY_NOUNS),
@@ -314,36 +317,55 @@ where
 /// `Montag`, so it carries no modifier. `nächsten`/`kommenden` are the next
 /// occurrence after today (on a Monday, in 7 days) and `letzten`/
 /// `vergangenen`/`vorigen` the last one before today. `übernächsten` is the
-/// occurrence after the `nächsten` one. Some speakers read `nächsten Montag`
-/// as Monday of next week instead; that reading is not followed (Monday of
-/// next week is `Montag nächste Woche`).
-const BARE_MODIFIERS: [(&str, Option<WeekdayModifier>); 18] = [
+/// occurrence after the `nächsten` one, `vorletzten` the one before the
+/// `letzten`. Some speakers read `nächsten Montag` as Monday of next week
+/// instead; that reading is not followed (Monday of next week is `Montag
+/// nächste Woche`).
+///
+/// The feminine forms (`nächste`, `diese`) are for `Freitagnacht`, as `Nacht`
+/// is feminine; each table entry ending in `e` is one. [`with_modifier`]
+/// checks that the form agrees with what follows.
+const BARE_MODIFIERS: [(&str, Option<WeekdayModifier>); 30] = [
     ("letzten", Some(WeekdayModifier::Last)),
     ("letzter", Some(WeekdayModifier::Last)),
+    ("letzte", Some(WeekdayModifier::Last)),
     ("vergangenen", Some(WeekdayModifier::Last)),
     ("vergangener", Some(WeekdayModifier::Last)),
+    ("vergangene", Some(WeekdayModifier::Last)),
     ("vorigen", Some(WeekdayModifier::Last)),
     ("voriger", Some(WeekdayModifier::Last)),
+    ("vorige", Some(WeekdayModifier::Last)),
+    ("vorletzten", Some(WeekdayModifier::BeforeLast)),
+    ("vorletzter", Some(WeekdayModifier::BeforeLast)),
+    ("vorletzte", Some(WeekdayModifier::BeforeLast)),
     ("übernächsten", Some(WeekdayModifier::AfterNext)),
     ("übernächster", Some(WeekdayModifier::AfterNext)),
+    ("übernächste", Some(WeekdayModifier::AfterNext)),
     ("uebernaechsten", Some(WeekdayModifier::AfterNext)),
     ("uebernaechster", Some(WeekdayModifier::AfterNext)),
+    ("uebernaechste", Some(WeekdayModifier::AfterNext)),
     ("nächsten", Some(WeekdayModifier::Next)),
     ("nächster", Some(WeekdayModifier::Next)),
+    ("nächste", Some(WeekdayModifier::Next)),
     ("naechsten", Some(WeekdayModifier::Next)),
     ("naechster", Some(WeekdayModifier::Next)),
+    ("naechste", Some(WeekdayModifier::Next)),
     ("kommenden", Some(WeekdayModifier::Next)),
     ("kommender", Some(WeekdayModifier::Next)),
+    ("kommende", Some(WeekdayModifier::Next)),
     ("diesen", None),
     ("dieser", None),
+    ("diese", None),
 ];
 
-/// The modifiers after `am`, which takes the dative: `am nächsten Montag`.
-/// `am diesen Montag` is ungrammatical (that would be `an diesem Montag`).
-const AM_MODIFIERS: [(&str, Option<WeekdayModifier>); 8] = [
+/// The modifiers after `am` (or `in der`), which take the dative: `am
+/// nächsten Montag`, `in der nächsten Freitagnacht`. `am diesen Montag` is
+/// ungrammatical (that would be `an diesem Montag`).
+const AM_MODIFIERS: [(&str, Option<WeekdayModifier>); 9] = [
     ("letzten", Some(WeekdayModifier::Last)),
     ("vergangenen", Some(WeekdayModifier::Last)),
     ("vorigen", Some(WeekdayModifier::Last)),
+    ("vorletzten", Some(WeekdayModifier::BeforeLast)),
     ("übernächsten", Some(WeekdayModifier::AfterNext)),
     ("uebernaechsten", Some(WeekdayModifier::AfterNext)),
     ("nächsten", Some(WeekdayModifier::Next)),
@@ -411,37 +433,43 @@ const WOCHE: [(&str, ()); 1] = [("Woche", ())];
 /// The adjectives that name a week before a weekday (`nächste Woche
 /// Freitag`, accusative). Feminine, so other words than the weekday
 /// modifiers (`nächsten`, `letzten`).
-const WEEK_BEFORE: [(&str, WeekdayModifier); 8] = [
+const WEEK_BEFORE: [(&str, WeekdayModifier); 9] = [
     ("nächste", WeekdayModifier::NextWeek),
     ("naechste", WeekdayModifier::NextWeek),
+    ("kommende", WeekdayModifier::NextWeek),
+    ("diese", WeekdayModifier::This),
     ("letzte", WeekdayModifier::LastWeek),
     ("vorige", WeekdayModifier::LastWeek),
+    ("vergangene", WeekdayModifier::LastWeek),
     ("übernächste", WeekdayModifier::WeekAfterNext),
     ("uebernaechste", WeekdayModifier::WeekAfterNext),
-    ("vergangene", WeekdayModifier::LastWeek),
-    ("kommende", WeekdayModifier::NextWeek),
 ];
 
 /// The adjectives that name a week after a weekday: accusative `Freitag
 /// nächste Woche` or genitive `Freitag nächster Woche`.
-const WEEK_AFTER: [(&str, WeekdayModifier); 12] = [
+const WEEK_AFTER: [(&str, WeekdayModifier); 18] = [
     ("nächste", WeekdayModifier::NextWeek),
     ("nächster", WeekdayModifier::NextWeek),
     ("naechste", WeekdayModifier::NextWeek),
     ("naechster", WeekdayModifier::NextWeek),
+    ("kommende", WeekdayModifier::NextWeek),
+    ("kommender", WeekdayModifier::NextWeek),
+    ("diese", WeekdayModifier::This),
+    ("dieser", WeekdayModifier::This),
     ("letzte", WeekdayModifier::LastWeek),
     ("letzter", WeekdayModifier::LastWeek),
     ("vorige", WeekdayModifier::LastWeek),
     ("voriger", WeekdayModifier::LastWeek),
+    ("vergangene", WeekdayModifier::LastWeek),
+    ("vergangener", WeekdayModifier::LastWeek),
     ("übernächste", WeekdayModifier::WeekAfterNext),
     ("übernächster", WeekdayModifier::WeekAfterNext),
     ("uebernaechste", WeekdayModifier::WeekAfterNext),
     ("uebernaechster", WeekdayModifier::WeekAfterNext),
 ];
 
-/// An adjective from `adjectives` and `Woche`: the week of a weekday,
-/// [`WeekdayModifier::NextWeek`], [`WeekdayModifier::LastWeek`] or
-/// [`WeekdayModifier::WeekAfterNext`].
+/// An adjective from `adjectives` and `Woche`: the week of a weekday, such as
+/// [`WeekdayModifier::NextWeek`] or [`WeekdayModifier::This`].
 fn week<'t, 's: 't, I, const N: usize>(
     adjectives: [(&'static str, WeekdayModifier); N],
 ) -> impl Parser<'t, I, WeekdayModifier, ParserError<'t, 's>> + Clone
@@ -453,33 +481,110 @@ where
         .then_ignore(choice((phrases_cs(WOCHE), miscased_noun(WOCHE))))
 }
 
+/// `in einer Woche`, `in 2 Wochen` after a weekday: that many weeks after its
+/// coming occurrence, [`WeekdayModifier::InWeeks`].
+fn in_weeks<'t, 's: 't, I>() -> impl Parser<'t, I, WeekdayModifier, ParserError<'t, 's>> + Clone
+where
+    I: TokenInput<'t, 's>,
+{
+    word_ci("in")
+        .ignore_then(space())
+        .ignore_then(amount_and_unit())
+        .validate(|((numerator, denominator, unit), span), _, emitter| {
+            let weeks = match unit {
+                TimeUnit::Week if numerator % denominator == 0 => Ok(numerator / denominator),
+                _ => Err("count whole weeks after a weekday: `Freitag in 2 Wochen`"),
+            };
+            let weeks = weeks.and_then(|weeks| match u8::try_from(weeks) {
+                Ok(0) => Err("zero weeks change nothing: write just the weekday"),
+                Ok(weeks) => Ok(weeks),
+                Err(_) => Err("number too large"),
+            });
+            WeekdayModifier::InWeeks(weeks.unwrap_or_else(|reason| {
+                emitter.emit(Rich::custom(span, reason));
+                1
+            }))
+        })
+}
+
+/// What comes before a weekday and its modifier.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Before {
+    /// Nothing: `nächsten Freitag`, `nächste Freitagnacht`.
+    Bare,
+    /// `am`: `am nächsten Freitag`.
+    Am,
+    /// `in der`, which the feminine `Nacht` takes: `in der Freitagnacht`.
+    InDer,
+}
+
+/// The feminine form of a masculine modifier: `nächsten` and `nächster` give
+/// `nächste`.
+fn feminine(modifier: &str) -> &str {
+    modifier
+        .strip_suffix('n')
+        .or_else(|| modifier.strip_suffix('r'))
+        .unwrap_or(modifier)
+}
+
 /// An optional modifier, then a weekday or a weekday compound, then
-/// optionally a week, ` nächste Woche`, ` letzter Woche` (an optional tail,
-/// so the bare weekday cannot commit before it).
+/// optionally a week, ` nächste Woche`, ` letzter Woche`, or a number of
+/// weeks, ` in 2 Wochen` (an optional tail, so the bare weekday cannot commit
+/// before it).
+///
+/// The modifier agrees with what follows: `Nacht` is feminine (`nächste
+/// Freitagnacht`, `in der Freitagnacht`), the weekday and the other compounds
+/// masculine (`nächsten Freitag`, `am Freitagabend`). The other form is
+/// rejected with a hint naming the right one.
 fn with_modifier<'t, 's: 't, I>(
-    modifier: impl Parser<'t, I, Option<WeekdayModifier>, ParserError<'t, 's>> + Clone,
+    modifier: impl Parser<'t, I, (Option<WeekdayModifier>, &'static str), ParserError<'t, 's>> + Clone,
+    before: Before,
 ) -> impl Parser<'t, I, (DayReference, Option<Part>), ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
-    let suffix = week(WEEK_AFTER);
+    let suffix = choice((week(WEEK_AFTER).labelled("nächste Woche"), in_weeks()));
     modifier
         .then_ignore(space())
         .or_not()
         .then(weekday_or_compound())
-        .then(
-            space()
-                .ignore_then(suffix.labelled("nächste Woche"))
-                .or_not(),
-        )
-        .validate(|((modifier, (day, part)), week), extra, emitter| {
+        .then(space().ignore_then(suffix).or_not())
+        .validate(move |((modifier, (day, part)), week), extra, emitter| {
             if week.is_some() && modifier.is_some() {
                 emitter.emit(Rich::custom(
                     extra.span(),
                     "the week is already named; drop the word before the weekday",
                 ));
             }
-            let modifier = week.or(modifier.flatten());
+            let night = part == Some(Part::Nacht);
+            let word = modifier.map(|(_, word)| word);
+            let named = format!(
+                "{}{}",
+                weekday_noun(day),
+                part.map_or(String::new(), |part| part.noun().to_lowercase())
+            );
+            let with = |word: Option<&str>| word.map_or(String::new(), |word| format!("{word} "));
+            let reason = match (before, word) {
+                (Before::Am, word) if night => Some(format!(
+                    "`Nacht` is feminine: write `in der {}{named}`",
+                    with(word)
+                )),
+                (Before::InDer, word) if !night => {
+                    Some(format!("write `am {}{named}`", with(word)))
+                }
+                (Before::Bare, Some(word)) if night && !word.ends_with('e') => Some(format!(
+                    "`Nacht` is feminine: write `{} {named}`",
+                    feminine(word)
+                )),
+                (Before::Bare, Some(word)) if !night && word.ends_with('e') => {
+                    Some(format!("write `{word}n {named}`"))
+                }
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                emitter.emit(Rich::custom(extra.span(), reason));
+            }
+            let modifier = week.or(modifier.and_then(|(modifier, _)| modifier));
             (DayReference::Weekday { day, modifier }, part)
         })
 }
@@ -498,48 +603,91 @@ fn shortcut_offset(day: DayReference) -> i64 {
 /// ` in <n> Tagen|Wochen` or ` vor <n> Tagen|Wochen` after `heute`, `morgen`
 /// and the like: `heute in einer Woche` is 7 days from today, `morgen in 14
 /// Tagen` 15, `heute vor einer Woche` -7, as [`DayReference::DaysFromToday`].
-/// Whole days or weeks only. Also gives whether the day counted from was
-/// `morgen` (see [`day_expr`]).
+/// Whole days or weeks only, in one amount, and never zero days in all
+/// (`heute in 0 Tagen`, `morgen vor 1 Tag` are `heute`). Also gives whether
+/// the day counted from was `morgen` or `übermorgen` (see [`day_expr`]).
 fn days_from<'t, 's: 't, I>()
 -> impl Parser<'t, I, (DayReference, bool), ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
     let direction = choice((word_ci("in").to(1), word_ci("vor").to(-1))).labelled("in/vor");
+    // A second amount (`heute in 3 Wochen 2 Tagen`), only to reject it.
+    let second = space()
+        .ignore_then(word_ci("und").then(space()).or_not())
+        .ignore_then(amount_and_unit());
     day_shortcuts()
         .then(
             space()
                 .ignore_then(direction)
                 .then_ignore(space())
                 .then(amount_and_unit())
+                .then(second.or_not())
                 .or_not(),
         )
         .validate(|(day, amount), extra, emitter| {
-            let morgen = day == DayReference::Tomorrow;
-            let Some((sign, ((numerator, denominator, unit), span))) = amount else {
+            let morgen = matches!(day, DayReference::Tomorrow | DayReference::DayAfterTomorrow);
+            let Some(((sign, ((numerator, denominator, unit), span)), second)) = amount else {
                 return (day, morgen);
             };
-            let days = match unit {
+            let days = |unit| match unit {
                 TimeUnit::Day => Some(1),
                 TimeUnit::Week => Some(7),
                 _ => None,
             };
-            let result = match days {
-                None => {
-                    Err("count days or weeks here: `heute in 14 Tagen`, `heute vor einer Woche`")
+            let word = day_word(day);
+            let result = match days(unit) {
+                None => Err(
+                    "count days or weeks here: `heute in 14 Tagen`, `heute vor einer Woche`"
+                        .to_owned(),
+                ),
+                Some(_) if numerator % denominator != 0 => {
+                    Err("count whole days or weeks here".to_owned())
                 }
-                Some(_) if numerator % denominator != 0 => Err("count whole days or weeks here"),
-                Some(days) => (numerator / denominator)
-                    .checked_mul(days * sign)
-                    .and_then(|days| days.checked_add(i128::from(shortcut_offset(day))))
-                    .and_then(|days| i32::try_from(days).ok())
-                    .ok_or("number too large"),
+                Some(_) if numerator == 0 => {
+                    Err(format!("zero days change nothing: write just `{word}`"))
+                }
+                Some(per_unit) => match second {
+                    Some(((numerator2, denominator2, unit2), _)) => {
+                        let total = days(unit2)
+                            .filter(|_| numerator2 % denominator2 == 0)
+                            .and_then(|per_unit2| {
+                                (numerator / denominator * per_unit)
+                                    .checked_add(numerator2 / denominator2 * per_unit2)
+                            });
+                        Err(match total {
+                            Some(total) => format!(
+                                "count the days in one amount: `{word} {} {total} Tagen`",
+                                if sign > 0 { "in" } else { "vor" }
+                            ),
+                            None => {
+                                "count days or weeks in one amount: `heute in 14 Tagen`".to_owned()
+                            }
+                        })
+                    }
+                    None => (numerator / denominator)
+                        .checked_mul(per_unit * sign)
+                        .and_then(|days| days.checked_add(i128::from(shortcut_offset(day))))
+                        .and_then(|days| i32::try_from(days).ok())
+                        .ok_or_else(|| "number too large".to_owned())
+                        .and_then(|days| {
+                            if days == 0 {
+                                Err("that is today: write `heute`".to_owned())
+                            } else {
+                                Ok(days)
+                            }
+                        }),
+                },
             };
             let day = result
                 .map(DayReference::DaysFromToday)
                 .unwrap_or_else(|reason| {
                     emitter.emit(Rich::custom(
-                        if days.is_none() { span } else { extra.span() },
+                        if days(unit).is_none() {
+                            span
+                        } else {
+                            extra.span()
+                        },
                         reason,
                     ));
                     day
@@ -548,51 +696,87 @@ where
         })
 }
 
+/// The word for one of the days [`day_shortcuts`] names.
+fn day_word(day: DayReference) -> &'static str {
+    match day {
+        DayReference::Yesterday => "gestern",
+        DayReference::Tomorrow => "morgen",
+        DayReference::DayAfterTomorrow => "übermorgen",
+        DayReference::DayBeforeYesterday => "vorgestern",
+        _ => "heute",
+    }
+}
+
 /// A day, the part of the day if it was a weekday compound like
-/// `Montagabend`, and whether it was counted from `morgen`.
+/// `Montagabend`, and whether it was counted from `morgen` or `übermorgen`.
 fn day_reference<'t, 's: 't, I>()
 -> impl Parser<'t, I, (DayReference, Option<Part>, bool), ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
+    let am_table = AM_MODIFIERS.map(|(word, modifier)| (word, (modifier, word)));
+    let bare_table = BARE_MODIFIERS.map(|(word, modifier)| (word, (modifier, word)));
     // `am diesen Montag` is ungrammatical (that is `an diesem Montag`); it is
     // recognised only to say what to write instead.
     let am_modifier = choice((
-        phrases_ci(AM_MODIFIERS),
-        phrases_ci([("diesen", None), ("dieser", None), ("diesem", None)]).validate(
-            |modifier, extra, emitter| {
-                emitter.emit(Rich::custom(
-                    extra.span(),
-                    "`am` takes `nächsten`, `letzten`, `vergangenen` or `kommenden`; \
-                     for this week's day write `diesen Montag` without `am`",
-                ));
-                modifier
-            },
-        ),
+        phrases_ci(am_table),
+        phrases_ci([
+            ("diesen", (None, "diesen")),
+            ("dieser", (None, "dieser")),
+            ("diesem", (None, "diesem")),
+        ])
+        .validate(|modifier, extra, emitter| {
+            emitter.emit(Rich::custom(
+                extra.span(),
+                "`am` takes `nächsten`, `letzten`, `vergangenen` or `kommenden`; \
+                 for this week's day write `diesen Montag` without `am`",
+            ));
+            modifier
+        }),
     ))
-    .labelled("nächsten/letzten")
     .labelled("nächsten/letzten");
     // The alternatives start on disjoint words (`heute`/`gestern`/`morgen`,
-    // `am`, a modifier or a weekday), so none can succeed on a proper prefix
-    // of another's match. `am` also starts a date (`am 15.03.2024`, see
-    // [`date_expr`]), which fails on the weekday rather than succeeding on a
-    // prefix.
+    // `am`, `in der`, a modifier or a weekday), so none can succeed on a
+    // proper prefix of another's match. `am` also starts a date (`am
+    // 15.03.2024`, see [`date_expr`]), which fails on the weekday rather than
+    // succeeding on a prefix; `nächste Woche Freitag` fails on `Woche` in
+    // the modifier rule, and `nächste Freitagnacht` on `Freitagnacht` in the
+    // week rule.
     let weekday = |(day, part)| (day, part, false);
     choice((
         days_from().map(|(day, morgen)| (day, None, morgen)),
-        // `nächste Woche Freitag`; the modifiers below are other words.
+        // `nächste Woche Freitag`, `nächste Woche am Freitag`.
         week(WEEK_BEFORE)
-            .then_ignore(space())
-            .then(weekday_or_compound())
-            .map(|(modifier, (day, part))| {
+            .then(
+                space()
+                    .ignore_then(word_ci("am").then(space()).or_not())
+                    .ignore_then(weekday_or_compound())
+                    .or_not(),
+            )
+            .validate(|(modifier, day), extra, emitter| {
+                let (day, part) = day.unwrap_or_else(|| {
+                    emitter.emit(Rich::custom(
+                        extra.span(),
+                        "name the weekday after the week: `nächste Woche Freitag`",
+                    ));
+                    (Weekday::Monday, None)
+                });
                 let modifier = Some(modifier);
                 (DayReference::Weekday { day, modifier }, part, false)
             }),
         word_ci("am")
             .ignore_then(space())
-            .ignore_then(with_modifier(am_modifier))
+            .ignore_then(with_modifier(am_modifier.clone(), Before::Am))
             .map(weekday),
-        with_modifier(phrases_ci(BARE_MODIFIERS).labelled("nächsten/letzten/diesen")).map(weekday),
+        phrases_ci([("in der", ())])
+            .ignore_then(space())
+            .ignore_then(with_modifier(am_modifier, Before::InDer))
+            .map(weekday),
+        with_modifier(
+            phrases_ci(bare_table).labelled("nächsten/letzten/diesen"),
+            Before::Bare,
+        )
+        .map(weekday),
     ))
 }
 
@@ -726,12 +910,15 @@ where
     let three_quarters = phrases_ci([("dreiviertel", ()), ("drei viertel", ())])
         .ignore_then(then_hour())
         .map(move |hour| (before(hour), 45));
-    choice((half, quarter, three_quarters)).map(|(hour, minute)| Time {
-        hour,
-        minute,
-        second: 0,
-        meridiem: None,
-    })
+    // `um halb acht Uhr`: a redundant `Uhr`, common in the south.
+    choice((half, quarter, three_quarters))
+        .then_ignore(space().then(uhr_word()).or_not())
+        .map(|(hour, minute)| Time {
+            hour,
+            minute,
+            second: 0,
+            meridiem: None,
+        })
 }
 
 /// `Uhr`, a noun, so capitalised; `uhr` is rejected with the hint.
@@ -763,14 +950,32 @@ fn clock_word<'t, 's: 't, I>() -> impl Parser<'t, I, (&'s str, u8), ParserError<
 where
     I: TokenInput<'t, 's>,
 {
-    select! { Token::Word(word) if clock_word_value(word).is_some() => word }
-        .labelled("Zahlwort")
-        .map(|word| (word, clock_word_value(word).unwrap_or(0)))
+    choice((
+        select! { Token::Word(word) if clock_word_value(word).is_some() => word }
+            .map(|word| (word, clock_word_value(word).unwrap_or(0))),
+        // `um Acht`: recognised only to name the lower-case word. (At the
+        // start of the input a capital is the sentence's and is lowered
+        // before parsing.)
+        select! {
+            Token::Word(word) if clock_word_value(&word.to_lowercase()).is_some() => word
+        }
+        .validate(|word, extra, emitter| {
+            let lower = word.to_lowercase();
+            emitter.emit(Rich::custom(
+                extra.span(),
+                format!("number words are lower-case; write `{lower}`"),
+            ));
+            (word, clock_word_value(&lower).unwrap_or(0))
+        }),
+    ))
+    .labelled("Zahlwort")
 }
 
 /// ` nach <Stunde>`, ` vor <Stunde>`, ` nach halb <Stunde>` or ` vor halb
 /// <Stunde>` after a number of minutes: whether it was `nach`, whether
 /// `halb` came, and the hour named.
+///
+/// A redundant `Uhr` may follow the hour (`fünf nach acht Uhr`).
 fn toward_hour<'t, 's: 't, I>() -> impl Parser<'t, I, (bool, bool, u8), ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
@@ -784,19 +989,46 @@ where
                 .map(|half| half.is_some()),
         )
         .then(choice((
-            clock_hour("minutes before `nach`/`vor` count towards an hour"),
-            wrong_hour(),
+            clock_hour("minutes before `nach`/`vor` count towards an hour")
+                .then_ignore(space().then(uhr_word()).or_not())
+                .map(Ok),
+            wrong_hour().map(Err),
         )))
-        .map(|((after, half), hour)| (after, half, hour))
+        .validate(|((after, half), hour), _, emitter| {
+            let hour = hour.unwrap_or_else(|(token, span): (Token<'s>, SimpleSpan)| {
+                let toward = format!(
+                    "{}{}",
+                    if after { "nach" } else { "vor" },
+                    if half { " halb" } else { "" }
+                );
+                let reason = match token {
+                    Token::Word(word) if word.to_lowercase().contains("viertel") => {
+                        "count minutes from a whole hour or from `halb`: `fünf vor acht`, `fünf \
+                         vor halb acht`"
+                            .to_owned()
+                    }
+                    Token::Word("ein") => format!("the hour is `eins` here: `{toward} eins`"),
+                    Token::Word(word) if word.eq_ignore_ascii_case("halb") => {
+                        format!("the hour after `{toward} halb` is missing: `{toward} halb acht`")
+                    }
+                    _ => format!("after `{toward}` comes an hour 1-12: `{toward} acht`"),
+                };
+                emitter.emit(Rich::custom(span, reason));
+                12
+            });
+            (after, half, hour)
+        })
 }
 
 /// Why `halb`, `Viertel` and `dreiviertel` need an hour of 1-12.
 const FRACTIONS_COUNT: &str = "`halb`, `Viertel` and `dreiviertel` count";
 
 /// Anything else where the hour after `nach`/`vor` belongs (`fünf vor
-/// viertel acht`, `zehn nach null`): one error at that word, which takes the
+/// viertel acht`, `zehn nach null`, `fünf vor halb` with no hour): that word
+/// and its span, for [`toward_hour`] to report as one error. It takes the
 /// rest of the input with it so nothing else is reported.
-fn wrong_hour<'t, 's: 't, I>() -> impl Parser<'t, I, u8, ParserError<'t, 's>> + Clone
+fn wrong_hour<'t, 's: 't, I>()
+-> impl Parser<'t, I, (Token<'s>, SimpleSpan), ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
@@ -804,18 +1036,6 @@ where
         .filter(|token: &Token<'s>| !matches!(token, Token::Space))
         .map_with(|token, extra| (token, extra.span()))
         .then_ignore(any().repeated())
-        .validate(|(token, span), _, emitter| {
-            let reason = match token {
-                Token::Word(word) if word.to_lowercase().contains("viertel") => {
-                    "count minutes from a whole hour or from `halb`: `fünf vor acht`, `fünf vor \
-                     halb acht`"
-                }
-                Token::Word("ein") => "the hour is `eins` here: `fünf vor eins`",
-                _ => "after `nach`/`vor` comes an hour 1-12: `zehn nach acht`, `5 vor 8`",
-            };
-            emitter.emit(Rich::custom(span, reason));
-            12
-        })
 }
 
 /// `zehn nach acht` (8:10), `zwanzig vor neun` (8:40), `fünf vor halb acht`
@@ -1315,15 +1535,20 @@ fn weekday_noun(day: Weekday) -> &'static str {
 ///
 /// A bare weekday's next occurrence is 0-6 days away, so the day after it is
 /// the following weekday 1-7 days away, which is that weekday with
-/// [`WeekdayModifier::Next`]. The day after `heute in einer Woche` is one
-/// more day from today. The day after `übermorgen`, and after a weekday with
-/// `nächsten`/`letzten`, has no such name.
+/// [`WeekdayModifier::Next`]. A weekday of a named week is followed by the
+/// next weekday of that week, and its Sunday by the Monday of the week after
+/// (`nächste Woche Sonntag` by `übernächste Woche Montag`). The day after
+/// `übermorgen` or `heute in einer Woche` is one more day from today. A
+/// weekday counted by occurrence (`nächsten`, `letzten`, `in 2 Wochen`), and
+/// the Sunday of `übernächste Woche`, have no such name.
 fn day_after(day: DayReference) -> Option<DayReference> {
+    use WeekdayModifier::{LastWeek, NextWeek, This, WeekAfterNext};
     match day {
         DayReference::DayBeforeYesterday => Some(DayReference::Yesterday),
         DayReference::Yesterday => Some(DayReference::Today),
         DayReference::Today => Some(DayReference::Tomorrow),
         DayReference::Tomorrow => Some(DayReference::DayAfterTomorrow),
+        DayReference::DayAfterTomorrow => Some(DayReference::DaysFromToday(3)),
         DayReference::DaysFromToday(days) => days.checked_add(1).map(DayReference::DaysFromToday),
         DayReference::Weekday {
             day,
@@ -1332,19 +1557,62 @@ fn day_after(day: DayReference) -> Option<DayReference> {
             day: weekday_after(day),
             modifier: Some(WeekdayModifier::Next),
         }),
+        DayReference::Weekday {
+            day: Weekday::Sunday,
+            modifier: Some(week),
+        } => {
+            let following = match week {
+                LastWeek => This,
+                This => NextWeek,
+                NextWeek => WeekAfterNext,
+                _ => return None,
+            };
+            Some(DayReference::Weekday {
+                day: Weekday::Monday,
+                modifier: Some(following),
+            })
+        }
+        DayReference::Weekday {
+            day,
+            modifier: Some(week @ (LastWeek | This | NextWeek | WeekAfterNext)),
+        } => Some(DayReference::Weekday {
+            day: weekday_after(day),
+            modifier: Some(week),
+        }),
         _ => None,
     }
 }
 
 /// Why `what`, which falls on the day after `day`, cannot be said this way.
 fn no_day_after(day: DayReference, what: &str) -> String {
-    let following = match day {
-        DayReference::Weekday { day, .. } => {
-            format!("the {} after it", weekday_noun(weekday_after(day)))
-        }
-        _ => "the day after `übermorgen`".to_owned(),
-    };
-    format!("{what} falls on {following}, which cannot be named from here; write that day instead")
+    match day {
+        DayReference::Weekday {
+            modifier: Some(WeekdayModifier::WeekAfterNext),
+            ..
+        } => format!(
+            "{what} falls on the Montag three weeks from now, which no week word names; write \
+             its date instead"
+        ),
+        DayReference::Weekday { day, .. } => format!(
+            "{what} falls on the {} after that {}; write that day instead, for example by its \
+             date",
+            weekday_noun(weekday_after(day)),
+            weekday_noun(day)
+        ),
+        _ => format!("{what} falls on the following day; write that day instead"),
+    }
+}
+
+/// The error for `12 Uhr nachts` read as 00:00 of the next day: either
+/// midnight of the day named could be meant. `next` names the other way to
+/// say the later one.
+fn twelve_at_night(clock: Clock, time: Time, next_day: bool, next: &str) -> Option<String> {
+    (next_day && clock.time().hour == 12 && time.hour == 0 && time.minute == 0).then(|| {
+        format!(
+            "`12 Uhr nachts` could be either end of the day; write `0 Uhr` for the midnight \
+             that starts it, or {next}"
+        )
+    })
 }
 
 /// A bare clock time, with the adverb that may follow it. A 12-hour time
@@ -1357,8 +1625,11 @@ fn bare_time(
     match (clock, adverb) {
         (Clock::TwelveHour(time), None) => Ok(TimeExpression::TwelveHourTime(time)),
         (clock, None) => Ok(TimeExpression::Time(clock.time())),
+        // A bare time rolls to its next occurrence, so whether it falls
+        // after midnight (`um 1 Uhr nachts`) needs no day: it is the coming
+        // one either way.
         (clock, Some(part)) => {
-            in_part(part, clock.time()).map(|(time, _)| TimeExpression::Time(time))
+            in_part(part, clock.time()).map(|(time, _next_day)| TimeExpression::Time(time))
         }
     }
 }
@@ -1370,69 +1641,69 @@ fn bare_time(
 /// stays on Monday. After `heute` either form is the coming time.
 ///
 /// `<Tag> um Mitternacht` is the midnight that ends the day: `heute um
-/// Mitternacht` is tomorrow 00:00. A weekday's is ambiguous and is rejected
-/// with a hint, as is `übermorgen`'s, which has no name.
+/// Mitternacht` is tomorrow 00:00, `übermorgen um Mitternacht` three days
+/// from today's. A weekday's is ambiguous and is rejected with a hint.
 fn day_at(
     day: DayReference,
     part: Option<Part>,
     noun: bool,
     clock: Clock,
 ) -> std::result::Result<TimeExpression, String> {
-    let (day, time) =
-        match (clock, part) {
-            (Clock::Midnight, None) => {
-                let next = day_after(day).filter(|_| !matches!(day, DayReference::Weekday { .. }));
-                let next = next.ok_or_else(|| match day {
-                DayReference::Weekday { day, modifier: None } => format!(
-                    "`{this} um Mitternacht` could be either end of {this}; write `{} um 0 Uhr` \
-                     for the midnight that ends it, or `{this} um 0 Uhr`",
+    let (day, time) = match (clock, part) {
+        (Clock::Midnight, None) => {
+            let next = day_after(day).filter(|_| !matches!(day, DayReference::Weekday { .. }));
+            let next = next.ok_or_else(|| match day {
+                DayReference::Weekday {
+                    day,
+                    modifier: None,
+                } => format!(
+                    "`{this} um Mitternacht` could be either end of {this}; write `{} um 0 \
+                         Uhr` for the midnight that ends it, or `{this} um 0 Uhr`",
                     weekday_noun(weekday_after(day)),
                     this = weekday_noun(day),
                 ),
-                _ => no_day_after(day, "the midnight that ends this day")
-                    + ", with `um 0 Uhr`",
+                DayReference::Weekday { day, .. } => format!(
+                    "midnight could be either end of that {this}; write `um 0 Uhr` with the \
+                         {} after it for the midnight that ends it, or with this {this}",
+                    weekday_noun(weekday_after(day)),
+                    this = weekday_noun(day),
+                ),
+                _ => no_day_after(day, "the midnight that ends this day") + ", with `um 0 Uhr`",
             })?;
-                (next, at_hour(0))
+            (next, at_hour(0))
+        }
+        (Clock::Digits(time), None) => (day, time),
+        // Today: the reading that has not passed yet, else the evening one.
+        (Clock::TwelveHour(time), None) if day == DayReference::Today => {
+            return Ok(TimeExpression::TwelveHourToday(time));
+        }
+        (Clock::TwelveHour(time), None) => (day, in_daytime(time)),
+        (clock, Some(part)) => {
+            let (time, next_day) = in_part(part, clock.time())?;
+            if next_day && day == DayReference::Today {
+                // `heute Nacht um 1 Uhr` is the coming 01:00: tomorrow's
+                // in the evening, but today's when said at 00:30.
+                return Ok(TimeExpression::Time(time));
             }
-            (Clock::Digits(time), None) => (day, time),
-            // Today: the reading that has not passed yet, else the evening one.
-            (Clock::TwelveHour(time), None) if day == DayReference::Today => {
-                return Ok(TimeExpression::TwelveHourToday(time));
-            }
-            (Clock::TwelveHour(time), None) => (day, in_daytime(time)),
-            (clock, Some(part)) => {
-                let (time, next_day) = in_part(part, clock.time())?;
-                if next_day && day == DayReference::Today {
-                    // `heute Nacht um 1 Uhr` is the coming 01:00: tomorrow's
-                    // in the evening, but today's when said at 00:30.
-                    return Ok(TimeExpression::Time(time));
+            if next_day && !noun {
+                // `um 12 Uhr nachts`, `um zwölf Uhr nachts`: exactly 00:00
+                // from a 12. `um halb eins nachts` (00:30) and `um 0 Uhr
+                // nachts` are clear, and the adverb keeps them on the day.
+                if let Some(reason) = twelve_at_night(clock, time, next_day, "name the next day") {
+                    return Err(reason);
                 }
-                if next_day && !noun {
-                    // `um 12 Uhr nachts`, `um zwölf Uhr nachts`: exactly 00:00
-                    // from a 12. `um halb eins nachts` (00:30) and `um 0 Uhr
-                    // nachts` are clear.
-                    let midnight = Time {
-                        hour: 0,
-                        ..at_hour(0)
-                    };
-                    if clock.time().hour == 12 && time == midnight {
-                        return Err("`12 Uhr nachts` could be either end of the day; write \
-                                    `0 Uhr` for the midnight that starts it, or name the next \
-                                    day"
-                        .to_owned());
-                    }
-                    (day, time)
-                } else if next_day {
-                    let what = format!("{} in this {}", uhr(time), part.noun());
-                    (
-                        day_after(day).ok_or_else(|| no_day_after(day, &what))?,
-                        time,
-                    )
-                } else {
-                    (day, time)
-                }
+                (day, time)
+            } else if next_day {
+                let what = format!("{} in this {}", uhr(time), part.noun());
+                (
+                    day_after(day).ok_or_else(|| no_day_after(day, &what))?,
+                    time,
+                )
+            } else {
+                (day, time)
             }
-        };
+        }
+    };
     Ok(day_time(day, time))
 }
 
@@ -1529,8 +1800,9 @@ enum DayTail {
     /// `später`, only to reject it.
     Later,
     /// A date (`Freitagabend, 15.03.2024`), only to reject it: the day is
-    /// named twice.
-    Date,
+    /// named twice. Whether a part of the day came before it (`Freitag
+    /// Abend, 15.03.2024`).
+    Date(bool),
 }
 
 /// A clock time after a day or a part of the day: `um` and a time (see
@@ -1576,14 +1848,29 @@ where
     let tail = choice((
         day_clock().map(|(clock, written, adverb)| DayTail::At(clock, written, adverb)),
         choice((
+            // `Abend um 20 Uhr`, `Abend, 20 Uhr`; a date after it only to
+            // reject it.
             part_of_day()
-                .then(space().ignore_then(day_clock()).or_not())
-                .map(|((part, morgen, miscased), at)| DayTail::Part(part, morgen, miscased, at)),
+                .then(
+                    punct(',')
+                        .or_not()
+                        .ignore_then(space())
+                        .ignore_then(choice((
+                            day_clock().map(Some),
+                            date_body().to(None).labelled("Datum"),
+                        )))
+                        .or_not(),
+                )
+                .map(|((part, morgen, miscased), at)| match at {
+                    Some(None) => DayTail::Date(true),
+                    Some(at) => DayTail::Part(part, morgen, miscased, at),
+                    None => DayTail::Part(part, morgen, miscased, None),
+                }),
             phrases_cs(DAY_ADVERBS).map(DayTail::Adverb),
             phrases_ci([("später", ()), ("spaeter", ())]).to(DayTail::Later),
         ))
         .labelled("Tageszeit"),
-        date_body().to(DayTail::Date).labelled("Datum"),
+        date_body().to(DayTail::Date(false)).labelled("Datum"),
     ));
     const NAMED_TWICE: &str = "the part of the day is already named";
     day_reference()
@@ -1596,12 +1883,14 @@ where
             let result = match (compound, tail) {
                 (None, None) => Ok(TimeExpression::Day(day)),
                 (Some(part), None) => named(part),
-                (_, Some(DayTail::Date)) => Err(match (day, compound) {
-                    (DayReference::Weekday { day, .. }, Some(_)) => format!(
-                        "a date takes the weekday without the part of the day: write `{}, \
-                         15.03.2024` and a time such as `um 20 Uhr`",
-                        weekday_noun(day)
-                    ),
+                (_, Some(DayTail::Date(after_part))) => Err(match (day, compound) {
+                    (DayReference::Weekday { day, .. }, _) if compound.is_some() || after_part => {
+                        format!(
+                            "a date takes the weekday without the part of the day: write `{}, \
+                             15.03.2024` and a time such as `um 20 Uhr`",
+                            weekday_noun(day)
+                        )
+                    }
                     (
                         DayReference::Weekday {
                             day,
@@ -1625,11 +1914,13 @@ where
                     ),
                     _ => "the date names the day already: write only the date".to_owned(),
                 }),
-                (None, Some(DayTail::Part(..) | DayTail::Adverb(_))) if counted => Err(
-                    "after a day counted with `in`/`vor`, give a time, not a part of the day: \
-                     `um 18 Uhr`"
-                        .to_owned(),
-                ),
+                (None, Some(DayTail::Part(part, ..) | DayTail::Adverb(part))) if counted => {
+                    Err(format!(
+                        "after a day counted with `in`/`vor`, give a time, not a part of the \
+                         day: `um {} Uhr`",
+                        part.default_hour()
+                    ))
+                }
                 (_, Some(DayTail::Part(..) | DayTail::Adverb(_) | DayTail::Later)) if comma => {
                     Err("a comma after the day comes only before a time".to_owned())
                 }
@@ -1925,12 +2216,14 @@ where
         quarters
     });
     // As quarters of an hour, so that `und 5 Minuten` can follow (see
-    // [`relative`]). `einem Vierteljahr` is three months.
+    // [`relative`]). `einem Vierteljahr` is three months, `einem
+    // Dreivierteljahr` nine.
     let quarter_hours = choice((phrases_cs(QUARTER_HOURS), miscased_quarter))
         .map_with(|quarters, extra| ((quarters, 4, TimeUnit::Hour), extra.span()));
-    const QUARTER_YEAR: [(&str, ()); 1] = [("einem Vierteljahr", ())];
-    let quarter_year = choice((phrases_cs(QUARTER_YEAR), miscased_noun(QUARTER_YEAR)))
-        .map_with(|(), extra| ((3, 1, TimeUnit::Month), extra.span()));
+    const QUARTER_YEARS: [(&str, i128); 2] =
+        [("einem Vierteljahr", 3), ("einem Dreivierteljahr", 9)];
+    let quarter_year = choice((phrases_cs(QUARTER_YEARS), miscased_noun(QUARTER_YEARS)))
+        .map_with(|months, extra| ((months, 1, TimeUnit::Month), extra.span()));
     let decimal_places = select! { Token::Number(digits) => digits }
         .labelled("Nachkommastellen")
         .validate(|digits: &str, extra, emitter| {
@@ -2068,6 +2361,68 @@ where
     .labelled("Zahl")
 }
 
+/// How many `small` make one `big`, where that is fixed: along week → day →
+/// hour → minute → second, and year → month.
+fn units_in(big: TimeUnit, small: TimeUnit) -> Option<i64> {
+    let (mut unit, mut factor) = (big, 1i64);
+    while unit != small {
+        let (step, smaller) = match unit {
+            TimeUnit::Year => (12, TimeUnit::Month),
+            TimeUnit::Week => (7, TimeUnit::Day),
+            TimeUnit::Day => (24, TimeUnit::Hour),
+            TimeUnit::Hour => (60, TimeUnit::Minute),
+            TimeUnit::Minute => (60, TimeUnit::Second),
+            TimeUnit::Second | TimeUnit::Month => return None,
+        };
+        factor *= step;
+        unit = smaller;
+    }
+    Some(factor)
+}
+
+/// The exact amounts of a sum as at most two, the larger unit first.
+///
+/// Years join months as months, and weeks join days as days, so `einem Jahr
+/// und 6 Monaten` is 18 months and clamps once, like `18 Monaten`. Amounts of
+/// one unit add up (`einer Viertelstunde und 5 Minuten` is 20 minutes). If
+/// three units are left, the two smallest are elapsed time and fold into the
+/// smaller (`2,5 Tagen und 30 Minuten` is 2 days and 750 minutes); days are
+/// never folded into hours, which would turn calendar days into elapsed time.
+fn sum_amounts(parts: &[Amount]) -> std::result::Result<(Amount, Option<Amount>), &'static str> {
+    const TOO_LARGE: &str = "number too large";
+    let has = |unit| parts.iter().any(|&(_, other)| other == unit);
+    let mut amounts: Vec<Amount> = Vec::new();
+    for &(amount, unit) in parts {
+        let (amount, unit) = match unit {
+            TimeUnit::Year if has(TimeUnit::Month) => {
+                (amount.checked_mul(12).ok_or(TOO_LARGE)?, TimeUnit::Month)
+            }
+            TimeUnit::Week if has(TimeUnit::Day) => {
+                (amount.checked_mul(7).ok_or(TOO_LARGE)?, TimeUnit::Day)
+            }
+            _ => (amount, unit),
+        };
+        match amounts.iter_mut().find(|(_, other)| *other == unit) {
+            Some(existing) => existing.0 = existing.0.checked_add(amount).ok_or(TOO_LARGE)?,
+            None => amounts.push((amount, unit)),
+        }
+    }
+    amounts.sort_by_key(|&(_, unit)| std::cmp::Reverse(unit_rank(unit)));
+    while amounts.len() > 2 {
+        let (small, big) = (amounts.remove(2), amounts.remove(1));
+        let per = units_in(big.1, small.1)
+            .filter(|_| unit_rank(big.1) <= unit_rank(TimeUnit::Hour))
+            .ok_or("these amounts do not fit two units; write them with fewer units")?;
+        let folded = big
+            .0
+            .checked_mul(per)
+            .and_then(|amount| amount.checked_add(small.0))
+            .ok_or(TOO_LARGE)?;
+        amounts.push((folded, small.1));
+    }
+    Ok((amounts[0], amounts.get(1).copied()))
+}
+
 fn relative<'t, 's: 't, I>(
     preposition: &'static str,
     direction: Direction,
@@ -2079,10 +2434,10 @@ where
     // Minuten`): the second amount is a tail of the first, so the single
     // amount cannot commit before it.
     //
-    // The written units go from larger to smaller. Each amount is then made
-    // exact (see [`exact_amount`]): `einer Viertelstunde und 5 Minuten` is 15
-    // and 5 minutes, which add up to one amount, while `einer halben Stunde
-    // und 20 Sekunden` stays two.
+    // The written units go from larger to smaller, the second amount is less
+    // than one of the first unit (`2 Stunden und 90 Minuten` is `3 Stunden
+    // und 30 Minuten`), and neither is zero. Each amount is then made exact
+    // (see [`exact_amount`]) and the parts summed (see [`sum_amounts`]).
     let and = space()
         .ignore_then(
             word_ci("und")
@@ -2109,33 +2464,58 @@ where
                             "give the second amount a smaller unit than the first",
                         )
                     }
-                    Some((und, ((numerator2, denominator2, unit2), span2))) => {
+                    Some((_, ((numerator2, _, _), span2))) if numerator == 0 || numerator2 == 0 => {
+                        fail(
+                            if numerator == 0 { span } else { span2 },
+                            "drop the zero amount",
+                        )
+                    }
+                    Some((und, ((numerator2, denominator2, unit2), span2)))
+                        if units_in(unit, unit2)
+                            .is_some_and(|per| numerator2 >= i128::from(per) * denominator2) =>
+                    {
+                        let per = i128::from(units_in(unit, unit2).unwrap_or(1));
+                        let noun = |amount: i128, unit| {
+                            let form = if amount == 1 {
+                                Form::Singular
+                            } else {
+                                Form::DativePlural
+                            };
+                            format!("{amount} {}", unit_noun(unit, form))
+                        };
+                        let reason = if denominator == 1 && numerator2 % denominator2 == 0 {
+                            let total = numerator * per + numerator2 / denominator2;
+                            let (whole, rest) = (total / per, total % per);
+                            let rest = if rest == 0 {
+                                String::new()
+                            } else {
+                                format!("{}{}", if und { " und " } else { " " }, noun(rest, unit2))
+                            };
+                            format!(
+                                "the second amount makes a whole {}: write `{preposition} {}{rest}`",
+                                unit_noun(unit, Form::Singular),
+                                noun(whole, unit),
+                            )
+                        } else {
+                            format!(
+                                "the second amount must be less than one {}",
+                                unit_noun(unit, Form::Singular)
+                            )
+                        };
+                        fail(span2, &reason)
+                    }
+                    Some((_, ((numerator2, denominator2, unit2), span2))) => {
                         match (
                             exact_amount(numerator, denominator, unit),
                             exact_amount(numerator2, denominator2, unit2),
                         ) {
                             (Err(reason), _) => fail(span, reason),
                             (_, Err(reason)) => fail(span2, reason),
-                            (Ok((first, None)), Ok((second, None))) if first.1 == second.1 => {
-                                match first.0.checked_add(second.0) {
-                                    Some(sum) => ((sum, first.1), None),
-                                    None => fail(extra.span(), "number too large"),
-                                }
+                            (Ok((first, rest)), Ok((second, rest2))) => {
+                                let parts: Vec<Amount> =
+                                    [Some(first), rest, Some(second), rest2].into_iter().flatten().collect();
+                                sum_amounts(&parts).unwrap_or_else(|reason| fail(extra.span(), reason))
                             }
-                            (Ok((first, None)), Ok((second, None)))
-                                if unit_rank(first.1) > unit_rank(second.1) =>
-                            {
-                                (first, Some(second))
-                            }
-                            _ if und => fail(
-                                extra.span(),
-                                "these amounts do not combine exactly; write whole amounts on \
-                                 both sides of `und`",
-                            ),
-                            _ => fail(
-                                extra.span(),
-                                "these amounts do not combine exactly; write whole amounts",
-                            ),
                         }
                     }
                 };
@@ -2276,19 +2656,20 @@ where
     I: TokenInput<'t, 's>,
 {
     let prefix = choice((
-        // `am Freitag, 15.03.2024`, `am Freitag, dem 15.03.2024`
+        // `am Freitag, 15.03.2024`, `am Freitag, dem 15.03.2024`, `am
+        // Freitag, den 15.03.2024` (Duden allows both)
         word_ci("am")
             .ignore_then(space())
             .ignore_then(weekday())
             .then_ignore(punct(','))
             .then_ignore(space())
-            .then(article("dem"))
+            .then(article(true))
             .map(|(day, article)| (Some(day), article)),
         // `Freitag, 15.03.2024`, `Freitag, den 15. März 2024`
         weekday()
             .then_ignore(punct(','))
             .then_ignore(space())
-            .then(article("den"))
+            .then(article(false))
             .map(|(day, article)| (Some(day), article)),
         word_ci("am").then(space()).to((None, true)),
     ))
@@ -2345,7 +2726,15 @@ where
                         ),
                         (Clock::Digits(time), None) => Ok(time),
                         (Clock::TwelveHour(time), None) => Ok(in_daytime(time)),
-                        (clock, Some(part)) => in_part(part, clock.time()).map(|(time, _)| time),
+                        // The adverb only picks the reading and keeps the
+                        // date (`um 2 Uhr nachts` is 02:00 of it), except
+                        // for a 12 that could be either midnight.
+                        (clock, Some(part)) => {
+                            in_part(part, clock.time()).and_then(|(time, next_day)| {
+                                twelve_at_night(clock, time, next_day, "the next day's date")
+                                    .map_or(Ok(time), Err)
+                            })
+                        }
                     };
                     time.unwrap_or_else(|reason| {
                         fail(reason);
@@ -2371,24 +2760,20 @@ where
 }
 
 /// The optional article between a weekday and its date: `den` (accusative)
-/// after a bare weekday, `dem` (dative) after `am`. The other one is
-/// recognised to name this one. Gives whether an article came.
-fn article<'t, 's: 't, I>(
-    expected: &'static str,
-) -> impl Parser<'t, I, bool, ParserError<'t, 's>> + Clone
+/// after a bare weekday; after `am` (`dative`) also `dem`, which Duden
+/// allows there besides `den`. `dem` after a bare weekday is recognised to
+/// name `den`. Gives whether an article came.
+fn article<'t, 's: 't, I>(after_am: bool) -> impl Parser<'t, I, bool, ParserError<'t, 's>> + Clone
 where
     I: TokenInput<'t, 's>,
 {
     phrases_ci([("den", "den"), ("dem", "dem")])
         .then_ignore(space())
         .validate(move |found, extra, emitter| {
-            if found != expected {
+            if found == "dem" && !after_am {
                 emitter.emit(Rich::custom(
                     extra.span(),
-                    format!(
-                        "write `{expected}` here: `Freitag, den 15.03.2024`, `am Freitag, dem \
-                         15.03.2024`"
-                    ),
+                    "write `den` here: `Freitag, den 15.03.2024`, `am Freitag, dem 15.03.2024`",
                 ));
             }
             true
@@ -2409,33 +2794,50 @@ where
     // (when no time follows) only to ask for four.
     let named_year = || {
         space()
-            .ignore_then(choice((
-                four_digit_number(),
-                exactly_two_digit_number()
-                    .then_ignore(choice((end(), space().ignore_then(uhr_word().not()))).rewind())
-                    .validate(|year, extra, emitter| {
-                        let year = if year < 70 {
-                            2000 + u16::from(year)
-                        } else {
-                            1900 + u16::from(year)
-                        };
-                        emitter.emit(Rich::custom(
-                            extra.span(),
-                            format!("write the year with four digits: `{year}`"),
-                        ));
-                        year
-                    }),
-            )))
+            .ignore_then(
+                choice((
+                    four_digit_number(),
+                    exactly_two_digit_number()
+                        .then_ignore(
+                            choice((end(), space().ignore_then(uhr_word().not()))).rewind(),
+                        )
+                        .validate(|year, extra, emitter| {
+                            let year = if year < 70 {
+                                2000 + u16::from(year)
+                            } else {
+                                1900 + u16::from(year)
+                            };
+                            emitter.emit(Rich::custom(
+                                extra.span(),
+                                format!("write the year with four digits: `{year}`"),
+                            ));
+                            year
+                        }),
+                ))
+                .labelled("Jahr"),
+            )
             .or_not()
+    };
+    // `15.März`, `15 März`: recognised only to ask for `15. März`.
+    let spaced_wrong = |reason: &'static str| {
+        month()
+            .then(named_year())
+            .validate(move |date, extra, emitter| {
+                emitter.emit(Rich::custom(extra.span(), reason));
+                date
+            })
     };
     // `(day, month, year, ordinal)`
     let numbered = two_digit_number()
-        .then_ignore(punct('.'))
         .then(choice((
-            two_digit_number()
-                .then_ignore(punct('.'))
-                .then(date_year().or_not()),
-            space().ignore_then(month()).then(named_year()),
+            punct('.').ignore_then(choice((
+                two_digit_number()
+                    .then_ignore(punct('.'))
+                    .then(date_year().or_not()),
+                space().ignore_then(month()).then(named_year()),
+                spaced_wrong("put a space after the dot: `15. März`"),
+            ))),
+            space().ignore_then(spaced_wrong("the day takes a dot: `15. März`")),
         )))
         .map(|(day, (month, year))| (day, month, year, false));
     let ordinal = select! { Token::Word(word) if ordinal_value(word).is_some() => word }
@@ -2477,6 +2879,17 @@ where
         date_expr().labelled("Datum (TT.MM.JJJJ)"),
         day_expr().labelled("Tagesangabe, optional mit Uhrzeit"),
         now_expr().labelled("`jetzt`"),
+        // `5 Minuten`, `Ein paar Minuten`: an amount with no `in`/`vor`, only
+        // to say so. Before the clock, which would otherwise ask for `um 5`;
+        // an amount needs a unit, which no clock time has.
+        amount_and_unit().validate(|_, extra, emitter| {
+            emitter.emit(Rich::custom(
+                extra.span(),
+                "an amount of time needs `in` or `vor` before it: `in 5 Minuten`, `vor ein \
+                 paar Tagen`",
+            ));
+            TimeExpression::Now
+        }),
         bare(timed_clock(false).map(|(clock, _, adverb)| (clock, adverb))).labelled("Uhrzeit"),
         named_time()
             .map(|clock| TimeExpression::Time(clock.time()))
@@ -2542,7 +2955,8 @@ mod tests {
     /// strand the tail, which turns the extended rows here into `None`.
     #[test]
     fn left_factored_rules_parse_the_bare_and_the_extended_form() {
-        // `morgen` with a time at or after 04:00 is `AfterNight(1)`.
+        // `morgen` with a time at or after 04:00 is `AfterNight(1)`,
+        // `übermorgen` `AfterNight(2)`.
         use DayReference::{AfterNight, DayAfterTomorrow, Tomorrow};
         use TimeExpression::{Day, DayTime as At};
         let with = |day, time| At(DayTime { day, time });
@@ -2558,7 +2972,7 @@ mod tests {
             ("nächsten Montag", Day(next_monday)),
             ("nächsten Montag um 9:45 Uhr", with(next_monday, at(9, 45))),
             ("übermorgen", Day(DayAfterTomorrow)),
-            ("übermorgen um 08:00", with(DayAfterTomorrow, at(8, 0))),
+            ("übermorgen um 08:00", with(AfterNight(2), at(8, 0))),
         ] {
             assert_eq!(
                 run!(input, day_expr()),

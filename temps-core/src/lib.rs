@@ -93,6 +93,10 @@ pub enum TimeExpression {
     /// A calendar date (e.g., "15/03/2024", "31-12-2025")
     Date(StandardDate),
     /// A day with a specific time (e.g., "tomorrow at 3:30 pm")
+    ///
+    /// On today, where a fall-back fold repeats the wall time and its first
+    /// pass is over, the second pass counts while that is still ahead (as for
+    /// [`Time`](TimeExpression::Time)).
     DayTime(DayTime),
     /// A short way into the future, clamped so it cannot leave today
     /// (e.g., "later today").
@@ -133,7 +137,9 @@ pub enum TimeExpression {
     /// wall-clock time and an hour part counts elapsed time: across a
     /// daylight-saving change, "in 2,5 Tagen" lands 12 wall-clock hours after
     /// "in 2 Tagen". The parsers produce this only when one amount cannot say
-    /// it; anything a single unit holds stays `Relative`.
+    /// it; anything a single unit holds stays `Relative` (German "in einem
+    /// Jahr und 6 Monaten" is 18 months, "in einer Woche und 3 Tagen" 10
+    /// days).
     RelativeSum([RelativeTime; 2]),
     /// A day and month without a year (e.g. German "am 1. März", "15.03.",
     /// "am ersten März um 14 Uhr"), optionally with a time on the 24-hour
@@ -334,11 +340,13 @@ pub enum DayReference {
     /// 01:00 it is the coming morning (today's) and at 10:00 tomorrow's;
     /// "morgen Nacht um 1 Uhr" and "morgen um Mitternacht" are `AfterNight(2)`
     /// (the night and the midnight that end that "morgen"), "morgen in einer
-    /// Woche um 8 Uhr" is `AfterNight(8)`. The German parser gives it for a
-    /// day counted from "morgen" with a time at or after 04:00, a named part
-    /// of the day, or a time that rolls into the next day; bare "morgen" and
+    /// Woche um 8 Uhr" is `AfterNight(8)`; "übermorgen früh" is
+    /// `AfterNight(2)`. The German parser gives it for a day counted from
+    /// "morgen" or "übermorgen" with a time at or after 04:00, a named part of
+    /// the day, or a time that rolls into the next day; bare "morgen" and
     /// "morgen" with an earlier time stay on the calendar
     /// ([`Tomorrow`](DayReference::Tomorrow),
+    /// [`DayAfterTomorrow`](DayReference::DayAfterTomorrow),
     /// [`DaysFromToday`](DayReference::DaysFromToday)). A result outside the
     /// backend's range is an error.
     AfterNight(i32),
@@ -522,6 +530,12 @@ pub enum WeekdayModifier {
     /// [`This`](WeekdayModifier::This) occurrence plus fourteen days (e.g.
     /// German "übernächste Woche Freitag").
     WeekAfterNext,
+    /// The occurrence before the [`Last`](WeekdayModifier::Last) one, i.e.
+    /// that one minus seven days (e.g. German "vorletzten Freitag").
+    BeforeLast,
+    /// The unmodified occurrence (the coming one, today included) plus this
+    /// many weeks (e.g. German "Freitag in 2 Wochen" = `InWeeks(2)`).
+    InWeeks(u8),
 }
 
 /// AM/PM indicator for 12-hour time format.
@@ -928,6 +942,17 @@ pub mod time_utils {
                 } else {
                     days_diff - 7
                 }
+            }
+            Some(WeekdayModifier::BeforeLast) => {
+                calculate_weekday_offset(
+                    current_day_offset,
+                    target_day_offset,
+                    Some(WeekdayModifier::Last),
+                ) - 7
+            }
+            Some(WeekdayModifier::InWeeks(weeks)) => {
+                calculate_weekday_offset(current_day_offset, target_day_offset, None)
+                    + 7 * i64::from(weeks)
             }
         }
     }
@@ -1860,8 +1885,14 @@ pub mod language {
 ///   larger unit first: "in 3 Stunden und 20 Minuten", "in 2 Stunden 20
 ///   Minuten", "vor 2 Tagen und 3 Stunden"; an exact fraction before a
 ///   smaller unit adds up: "in einer Viertelstunde und 5 Minuten" is 20
-///   minutes, "in anderthalb Stunden 10 Minuten" 100. "in einem
-///   Vierteljahr" is 3 months. "in ein paar Minuten", "vor ein
+///   minutes, "in anderthalb Stunden 10 Minuten" 100, "in anderthalb Tagen
+///   und 3 Stunden" 1 day and 15 hours. Years and months add up to months,
+///   weeks and days to days ("in einem Jahr und 6 Monaten" is 18 months). The
+///   second amount is less than one of the first unit and neither is zero:
+///   "in 2 Stunden und 90 Minuten" is rejected with a hint naming "in 3
+///   Stunden und 30 Minuten". "in einem Vierteljahr" is 3 months, "in einem
+///   Dreivierteljahr" 9; an amount without "in"/"vor" ("5 Minuten") is
+///   rejected with a hint. "in ein paar Minuten", "vor ein
 ///   paar Tagen" are two, like English "a couple of"; "in einer viertel
 ///   Stunde" and "in einer dreiviertel Stunde" (Duden's two-word spelling)
 ///   are 15 and 45 minutes; "in einer halben Std." 30 minutes. Digits may
@@ -1869,12 +1900,22 @@ pub mod language {
 ///   "in 5Minuten" is rejected with a hint. The abbreviations are "sek",
 ///   "Sek.", "min", "Min.", "std", "Std." and "h"; "MIN" and "H" are rejected
 /// - Days: "heute", "gestern", "morgen", "übermorgen", "Montag", "Mo",
-///   "Mo.", "nächsten Montag", "nächster Montag", "letzten Freitag", "vorigen
-///   Freitag", "diesen Mittwoch", "am kommenden Dienstag", "übernächsten
-///   Montag", "nächste Woche Freitag", "Freitag nächste Woche", "am Freitag
-///   nächster Woche", "letzte Woche Freitag", "Freitag voriger Woche",
-///   "übernächste Woche Freitag", "heute in einer Woche", "heute vor einer
-///   Woche". A bare weekday, "diesen" and
+///   "Mo." (the abbreviations are capitalised: "mo", "SO" and the adverb "so"
+///   are no weekdays), "nächsten Montag", "nächster Montag", "letzten
+///   Freitag", "vorigen Freitag", "vorletzten Freitag"
+///   ([`WeekdayModifier::BeforeLast`]), "diesen Mittwoch", "am kommenden
+///   Dienstag", "übernächsten Montag", "nächste Woche Freitag", "nächste
+///   Woche am Freitag", "Freitag nächste Woche", "am Freitag nächster Woche",
+///   "Freitag kommender Woche", "letzte Woche Freitag", "Freitag voriger
+///   Woche", "Freitag vergangener Woche", "diese Woche Freitag", "Freitag
+///   dieser Woche" ([`WeekdayModifier::This`]: this Monday-to-Sunday week's,
+///   perhaps past), "übernächste Woche Freitag", "Freitag in einer Woche",
+///   "Freitag in 2 Wochen" (the coming Friday plus that many weeks,
+///   [`WeekdayModifier::InWeeks`]), "heute in einer Woche", "heute vor einer
+///   Woche". `Nacht` is feminine, so its compounds take "nächste
+///   Freitagnacht", "diese Freitagnacht", "in der Freitagnacht" ("nächsten
+///   Freitagnacht" and "am Freitagnacht" are rejected with a hint). A bare
+///   weekday, "diesen" and
 ///   "dieser" mean its next occurrence, today included. "nächsten",
 ///   "nächster" and "kommenden" mean the next occurrence after today, so on a
 ///   Friday "nächsten Freitag" is in 7 days but on a Wednesday it is in 2,
@@ -1891,8 +1932,10 @@ pub mod language {
 ///   "übermorgen", "gestern" and "vorgestern" take `in <n> Tagen|Wochen` or
 ///   `vor <n> Tagen|Wochen`: "heute in einer Woche" is 7 days from today,
 ///   "morgen in 14 Tagen" 15, "heute vor einer Woche" 7 days back
-///   ([`DayReference::DaysFromToday`]); such a day takes a time but no part of
-///   the day ("heute in einer Woche Abend" is rejected)
+///   ([`DayReference::DaysFromToday`]), in one amount and never today itself
+///   ("heute in 0 Tagen", "morgen vor 1 Tag" are rejected: write "heute");
+///   such a day takes a time but no part of the day ("heute in einer Woche
+///   Abend" is rejected)
 /// - Times (24-hour): "14:30", "9:45 Uhr", "14.30 Uhr" (the dot needs "Uhr":
 ///   "14.30" is rejected with a hint), "15 Uhr", "14 Uhr 30", "0 Uhr", "um 15
 ///   Uhr", "um 15" (digits 0 and 13-23 after "um"), the written hours with
@@ -1900,7 +1943,8 @@ pub mod language {
 ///   "zu Mittag", "Mitternacht", "um Mitternacht". "24 Uhr" is rejected with
 ///   a hint to write "0 Uhr" or "um Mitternacht"
 /// - Times (12-hour clock, hours 1-12): "halb vier" (half past three),
-///   "Viertel nach drei", "Viertel vor vier", "um halb acht", the regional
+///   "Viertel nach drei", "Viertel vor vier", "um halb acht" (also with a
+///   redundant "Uhr": "um halb acht Uhr", "fünf nach acht Uhr"), the regional
 ///   "viertel acht" (7:15) and "dreiviertel vier" (3:45), the clock words
 ///   with "Uhr", "acht Uhr", "um zwölf Uhr", "um ein Uhr" (not "eins Uhr"),
 ///   with minute words, "acht Uhr dreißig", "um acht Uhr fünfzehn"; after
@@ -1926,10 +1970,13 @@ pub mod language {
 ///   14:30", "15.03.2024 14:30", "15.03.2024, 14:30". A weekday with a comma
 ///   may come first and must match: "Freitag, 15.03.2024", in letters
 ///   "Freitag, den 15. März 2024", "am Freitag, dem 15.03.2024", "am
-///   Freitag, 15.03.2024" (on "Montag, 15.03.2024" the hint names the real
+///   Freitag, den 15.03.2024", "am Freitag, 15.03.2024" (on "Montag,
+///   15.03.2024" the hint names the real
 ///   weekday; a modifier or a weekday compound before a date is rejected).
 ///   After a month name the year has four digits ("15. März 24" is rejected
-///   with a hint). A date with a time has no
+///   with a hint), and the day takes a dot and a space ("15 März", "15.März"
+///   are rejected with a hint). A date with "um 12 Uhr nachts" is rejected as
+///   ambiguous. A date with a time has no
 ///   zone and resolves in the local zone; the time is read as after "morgen"
 ///   (below), on that calendar date. Without a year, "am 1. März", "15.03.",
 ///   "am ersten März", "am 1. März um 14 Uhr" are a
@@ -1943,19 +1990,21 @@ pub mod language {
 ///   mittags" (12:00), "morgen früh" (not "morgen Morgen"), "Freitag Abend",
 ///   and the one-word "Freitagabend", "am Montagmorgen", "Montagvormittag";
 ///   a part of the day takes a time: "heute Abend um 20 Uhr", "heute Abend 8
-///   Uhr", "morgen früh um 7 Uhr", "Montagabend um 20 Uhr". The adverbs are
+///   Uhr", "heute Abend, 20 Uhr", "morgen früh um 7 Uhr", "Montagabend um 20
+///   Uhr". The adverbs are
 ///   not parts of a day: "morgen abends" is rejected with a hint to write
 ///   "morgen Abend"
-/// - A day counted from "morgen" with a time at or after 04:00, a part of
-///   the day, or a time that rolls into the next day is
+/// - A day counted from "morgen" or "übermorgen" with a time at or after
+///   04:00, a part of the day, or a time that rolls into the next day is
 ///   [`DayReference::AfterNight`]: said between 00:00 and 03:59, "morgen" is
-///   the day after the current night, today. So at 01:30 "morgen früh" is
+///   the day after the current night, today, and "übermorgen" the day after
+///   that. So at 01:30 "morgen früh" is
 ///   today 08:00, "morgen Nacht um 1 Uhr" and "morgen um Mitternacht" are
 ///   tomorrow's 01:00 and 00:00 (`AfterNight(2)`), and "morgen in einer Woche
 ///   um 8 Uhr" is a week after "morgen um 8 Uhr" (`AfterNight(8)`). Bare
 ///   "morgen", "morgen in einer Woche" and "morgen um 2 Uhr" stay on the
-///   calendar. After a day other than "heute", "um 12 Uhr nachts" could be
-///   either midnight and is rejected; "um 0 Uhr nachts" and "um halb eins
+///   calendar. After a day other than "heute", or a date, "um 12 Uhr nachts"
+///   could be either midnight and is rejected; "um 0 Uhr nachts" and "um halb eins
 ///   nachts" are clear
 /// - How a day reads a clock time: digits stay on the 24-hour clock ("morgen
 ///   um 8 Uhr" is 08:00). A 12-hour form after "heute" is
@@ -1970,13 +2019,15 @@ pub mod language {
 ///   ("Freitagabend um 8 Uhr" is Friday 20:00, "Freitagnacht um 2 Uhr"
 ///   Saturday 02:00, "heute Nacht um 1 Uhr" the coming 01:00
 ///   (tomorrow's, or today's when said at 00:30); "Montagmorgen um
-///   20 Uhr" is an error). The day after "übermorgen", or after a weekday
-///   with "nächsten"/"letzten", has no name, so a night time that falls there
-///   is rejected
+///   20 Uhr" is an error). A night of a named week runs into the next day of
+///   that week ("nächste Woche Freitagnacht um 2" is Saturday of next week,
+///   and a Sunday's runs into the Monday of the week after); the day after a
+///   weekday with "nächsten"/"letzten" has no single name, so a night time
+///   that falls there is rejected with a hint to name that day
 /// - "`<Tag>` um Mitternacht" is the midnight that ends the day: "heute um
-///   Mitternacht" is tomorrow 00:00, "gestern um Mitternacht" today 00:00.
-///   After "übermorgen" or a weekday it is rejected, with a hint to write
-///   e.g. "Dienstag um 0 Uhr"
+///   Mitternacht" is tomorrow 00:00, "gestern um Mitternacht" today 00:00,
+///   "übermorgen um Mitternacht" three days on (`AfterNight(3)`). After a
+///   weekday it is rejected, with a hint to write e.g. "Dienstag um 0 Uhr"
 /// - Vague: "später" (in two hours), "später am Tag"; "heute später" is a
 ///   calque and is rejected
 ///

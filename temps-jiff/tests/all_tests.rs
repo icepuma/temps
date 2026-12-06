@@ -1723,3 +1723,158 @@ fn a_german_date_past_jiffs_last_year_is_out_of_range() {
         );
     }
 }
+
+// ===== German round 8: today's folds, übermorgen's night, week forms, sums =====
+
+/// A day-at-time on today whose first pass through a repeated hour is over
+/// takes the second pass while that is ahead, as a bare time and the 12-hour
+/// form do: two phrasings of one wall time no longer resolve an hour apart.
+#[test]
+fn german_heute_with_a_time_takes_the_second_pass_of_a_fold() {
+    let berlin_fold = "2026-10-25T02:45+02:00[Europe/Berlin]";
+    let santiago_fold = "2026-04-04T23:45-03:00[America/Santiago]";
+    for (now, input, expected) in [
+        (berlin_fold, "heute um 2:30", "2026-10-25T02:30+01:00"),
+        (berlin_fold, "heute um 2:30 Uhr", "2026-10-25T02:30+01:00"),
+        (berlin_fold, "heute um halb drei", "2026-10-25T02:30+01:00"),
+        (berlin_fold, "um 2:30", "2026-10-25T02:30+01:00"),
+        // Not yet passed: the first pass.
+        (berlin_fold, "heute um 2:50", "2026-10-25T02:50+02:00"),
+        (santiago_fold, "heute um 23:30", "2026-04-04T23:30-04:00"),
+        (
+            santiago_fold,
+            "heute Abend um halb zwölf",
+            "2026-04-04T23:30-04:00",
+        ),
+        (
+            santiago_fold,
+            "heute um 11 Uhr abends",
+            "2026-04-04T23:00-04:00",
+        ),
+    ] {
+        assert_eq!(resolve_de_at(now, input), expected, "{input:?} at {now}");
+    }
+}
+
+/// `übermorgen` said before 04:00 counts from the same night as `morgen`.
+#[test]
+fn german_uebermorgen_before_dawn_counts_from_the_night() {
+    let sunday = |hour, minute| (2026, 12, 6, hour, minute);
+    for (now, input, expected) in [
+        (sunday(1, 30), "morgen früh", "2026-12-06T08:00"),
+        (sunday(1, 30), "übermorgen früh", "2026-12-07T08:00"),
+        (sunday(1, 30), "übermorgen um 8 Uhr", "2026-12-07T08:00"),
+        (
+            sunday(1, 30),
+            "übermorgen Nacht um 1 Uhr",
+            "2026-12-08T01:00",
+        ),
+        (
+            sunday(1, 30),
+            "übermorgen um Mitternacht",
+            "2026-12-08T00:00",
+        ),
+        (
+            sunday(1, 30),
+            "morgen in 2 Tagen um 8 Uhr",
+            "2026-12-08T08:00",
+        ),
+        // Bare, or before 04:00, it stays on the calendar.
+        (sunday(1, 30), "übermorgen", "2026-12-08T00:00"),
+        (sunday(1, 30), "übermorgen um 2 Uhr", "2026-12-08T02:00"),
+        (sunday(10, 0), "übermorgen früh", "2026-12-08T08:00"),
+        (
+            sunday(10, 0),
+            "übermorgen um Mitternacht",
+            "2026-12-09T00:00",
+        ),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn german_round_eight_week_forms() {
+    // Sunday 2026-12-06 and Wednesday 2026-12-09, 10:00.
+    let sunday = (2026, 12, 6, 10, 0);
+    let wednesday = (2026, 12, 9, 10, 0);
+    for (now, input, expected) in [
+        (wednesday, "diese Woche Freitag", "2026-12-11T00:00"),
+        (wednesday, "Freitag dieser Woche", "2026-12-11T00:00"),
+        // This week's Monday, already past.
+        (wednesday, "Montag dieser Woche", "2026-12-07T00:00"),
+        (wednesday, "Freitag vergangener Woche", "2026-12-04T00:00"),
+        (wednesday, "Freitag kommender Woche", "2026-12-18T00:00"),
+        (wednesday, "nächste Woche am Freitag", "2026-12-18T00:00"),
+        (wednesday, "vorletzten Freitag", "2026-11-27T00:00"),
+        (wednesday, "Freitag in einer Woche", "2026-12-18T00:00"),
+        (wednesday, "Freitag in 2 Wochen", "2026-12-25T00:00"),
+        (wednesday, "Mittwoch in einer Woche", "2026-12-16T00:00"),
+        (
+            wednesday,
+            "nächste Woche Freitagnacht um 2",
+            "2026-12-19T02:00",
+        ),
+        (
+            sunday,
+            "nächste Woche Sonntagnacht um 2",
+            "2026-12-14T02:00",
+        ),
+        (sunday, "letzte Woche Sonntagnacht um 2", "2026-11-30T02:00"),
+        (wednesday, "nächste Freitagnacht", "2026-12-11T22:00"),
+        (wednesday, "in der Freitagnacht", "2026-12-11T22:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+/// A year and months add up to months, so they clamp once like the
+/// single-unit form; a day fraction folds into the smaller unit after it.
+#[test]
+fn german_sums_merge_like_their_single_unit_forms() {
+    let leap_day = (2028, 2, 29, 10, 0);
+    for (input, single) in [
+        ("in einem Jahr und 6 Monaten", "in 18 Monaten"),
+        ("in einem Jahr und einem Monat", "in 13 Monaten"),
+        ("vor einem Jahr und 2 Monaten", "vor 14 Monaten"),
+        ("in einer Woche und 3 Tagen", "in 10 Tagen"),
+    ] {
+        assert_eq!(
+            berlin(leap_day, input),
+            berlin(leap_day, single),
+            "{input:?}"
+        );
+    }
+    let sunday = (2026, 12, 6, 10, 0);
+    for (input, expected) in [
+        ("in anderthalb Tagen und 3 Stunden", "2026-12-08T01:00"),
+        ("in 1,5 Wochen und 3 Stunden", "2026-12-17T01:00"),
+        ("in 2,5 Tagen und 30 Minuten", "2026-12-08T22:30"),
+        ("in einem Dreivierteljahr", "2027-09-06T10:00"),
+    ] {
+        assert_eq!(berlin(sunday, input), expected, "{input:?}");
+    }
+}
+
+/// At the end of jiff's range, `morgen` read after the night fails like
+/// `morgen` does, whatever the hour, instead of blaming an amount.
+#[test]
+fn german_after_night_past_the_range_fails_like_morgen() {
+    let now: ZonedDateTime = "9999-12-31T10:00+14:00[Pacific/Kiritimati]"
+        .parse()
+        .unwrap();
+    let provider = JiffProvider::at(now);
+    for input in [
+        "morgen um 9 Uhr",
+        "morgen früh",
+        "morgen um 3 Uhr",
+        "morgen",
+    ] {
+        let expression = parse(input, Language::German).unwrap();
+        let error = provider.parse_expression(expression).unwrap_err();
+        assert!(
+            matches!(error, TempsError::DateCalculationError { .. }),
+            "{input:?}: {error:?}"
+        );
+    }
+}

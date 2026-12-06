@@ -315,25 +315,26 @@ fn day_reference_date(now: &ZonedDateTime, day_ref: DayReference) -> Result<jiff
     };
 
     // A count of days (`heute in 9999999 Tagen`) that leaves the range is the
-    // amount's doing, as for a relative amount.
-    let counted = matches!(
-        day_ref,
-        DayReference::DaysFromToday(_) | DayReference::AfterNight(_)
-    );
-    let failed = |e: jiff::Error| {
-        if counted {
-            TempsError::arithmetic_overflow(ERR_AMOUNT_OUT_OF_RANGE)
-        } else {
-            TempsError::date_calculation_with_source(
-                format!("Failed to calculate {description}"),
-                e.to_string(),
-            )
-        }
+    // amount's doing, as for a relative amount. `AfterNight` is `morgen` or
+    // `übermorgen` read after the night, so only a count no `Span` holds
+    // (`morgen in 999999999 Tagen um 8 Uhr`) blames an amount; at the end of
+    // the range it fails like `morgen`.
+    let amount_failed = |_| TempsError::arithmetic_overflow(ERR_AMOUNT_OUT_OF_RANGE);
+    let day_failed = |e: jiff::Error| {
+        TempsError::date_calculation_with_source(
+            format!("Failed to calculate {description}"),
+            e.to_string(),
+        )
     };
-    // `try_days`: `DaysFromToday` may exceed what a `Span` holds.
-    today
-        .checked_add(Span::new().try_days(days).map_err(failed)?)
-        .map_err(failed)
+    // `try_days`: a count of days may exceed what a `Span` holds.
+    let span = Span::new().try_days(days).map_err(|e| match day_ref {
+        DayReference::DaysFromToday(_) | DayReference::AfterNight(_) => amount_failed(e),
+        _ => day_failed(e),
+    })?;
+    today.checked_add(span).map_err(|e| match day_ref {
+        DayReference::DaysFromToday(_) => amount_failed(e),
+        _ => day_failed(e),
+    })
 }
 
 impl TimeParser for JiffProvider {
@@ -630,14 +631,20 @@ impl TimeParser for JiffProvider {
 
                 // Out of range here means the same thing as for the day's
                 // midnight, so it is reported with the same variant.
-                date.at(hour, minute, second, nanosecond)
+                let zoned = date
+                    .at(hour, minute, second, nanosecond)
                     .to_zoned_datetime(now.time_zone().clone())
                     .map_err(|e| {
                         TempsError::date_calculation_with_source(
                             ERR_DAY_TIME_OUT_OF_RANGE,
                             e.to_string(),
                         )
-                    })
+                    })?;
+                // Today, past the first pass through a repeated hour: the
+                // second pass, if that is still ahead.
+                Ok(later_in_fold(&zoned)
+                    .filter(|later| date == now.date() && zoned < now && *later >= now)
+                    .unwrap_or(zoned))
             }
             TimeExpression::LaterToday => {
                 let now = self.now();
