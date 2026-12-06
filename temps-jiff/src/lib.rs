@@ -249,6 +249,17 @@ fn unsupported(what: &impl std::fmt::Debug) -> TempsError {
 /// Only the date is computed; turning it into an instant is left to the
 /// caller, so a day-at-time expression never has to materialise a midnight it
 /// was not asked for.
+/// The second instant of `zoned`'s wall time, when that wall time falls in a
+/// fall-back fold and `zoned` is the first.
+fn later_in_fold(zoned: &ZonedDateTime) -> Option<ZonedDateTime> {
+    let later = zoned
+        .time_zone()
+        .to_ambiguous_zoned_datetime(zoned.datetime())
+        .later()
+        .ok()?;
+    (later > *zoned).then_some(later)
+}
+
 fn day_reference_date(now: &ZonedDateTime, day_ref: DayReference) -> Result<jiff::civil::Date> {
     let today = now.date();
     let (days, description) = match day_ref {
@@ -488,8 +499,12 @@ impl TimeParser for JiffProvider {
                             TempsError::backend_error(format!("Failed to create time: {e}"), "jiff")
                         })
                 })()?;
-                if today >= self.now() {
+                let now = self.now();
+                if today >= now {
                     Ok(today)
+                } else if let Some(later) = later_in_fold(&today).filter(|later| *later >= now) {
+                    // The first pass through a repeated hour is over; the second is ahead.
+                    Ok(later)
                 } else {
                     self.parse_expression(TimeExpression::DayTime(temps_core::DayTime {
                         day: DayReference::Tomorrow,
@@ -526,8 +541,11 @@ impl TimeParser for JiffProvider {
                     }))
                 };
                 let morning = today(am)?;
-                if morning >= self.now() {
+                let now = self.now();
+                if morning >= now {
                     Ok(morning)
+                } else if let Some(later) = later_in_fold(&morning).filter(|later| *later >= now) {
+                    Ok(later)
                 } else {
                     today(temps_core::Time {
                         hour: am.hour + 12,

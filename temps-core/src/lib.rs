@@ -1776,7 +1776,7 @@ pub mod language {
 /// the right one.
 /// - Relative: "in 5 Minuten", "vor 2 Stunden", "in einer Woche", "vor 1
 ///   Tag", "in vierzehn Tagen", "in fünfundvierzig Minuten" (number words up
-///   to "hundert"), and the abbreviations "5 min", "in 5 Min.", "in 2 Std.",
+///   to "hundert"), and the abbreviations "in 5 min", "in 5 Min.", "in 2 Std.",
 ///   "in 30 Sek.", "in 2 h". The noun agrees with the amount as after
 ///   `in`/`vor`: singular after "1" and "einer"/"einem" (by gender), the
 ///   dative plural otherwise, so "in 2 Tage" and "in eine Woche" are
@@ -1848,7 +1848,8 @@ pub mod language {
 ///   cannot hold is rejected: Morgen/früh 4-11, Vormittag 8-12, Mittag 11-14,
 ///   Nachmittag 12-18, Abend 17-23, Nacht 20-23 and 0-4 of the next day
 ///   ("Freitagabend um 8 Uhr" is Friday 20:00, "Freitagnacht um 2 Uhr"
-///   Saturday 02:00, "heute Nacht um 1 Uhr" tomorrow 01:00; "Montagmorgen um
+///   Saturday 02:00, "heute Nacht um 1 Uhr" the coming 01:00
+///   (tomorrow's, or today's when said at 00:30); "Montagmorgen um
 ///   20 Uhr" is an error). The day after "übermorgen", or after a weekday
 ///   with "nächsten"/"letzten", has no name, so a night time that falls there
 ///   is rejected
