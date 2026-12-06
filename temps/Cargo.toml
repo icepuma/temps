@@ -23,12 +23,12 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [[example]]
 name = "chrono_example"
-path = "../examples/chrono_example.rs"
+path = "examples/chrono_example.rs"
 required-features = ["chrono"]
 
 [[example]]
 name = "jiff_example"
-path = "../examples/jiff_example.rs"
+path = "examples/jiff_example.rs"
 required-features = ["jiff"]
 
 [dependencies]

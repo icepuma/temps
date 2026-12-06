@@ -26,8 +26,8 @@ jobs:
       # nextest does not run doctests; this also compiles and runs the README's code blocks,
       # through the unpublished temps-readme-check crate.
       - run: cargo test --doc --locked --workspace --all-features
-      - run: cargo run --locked --example chrono_example --features chrono
-      - run: cargo run --locked --example jiff_example --features jiff
+      - run: cargo run --locked -p temps --example chrono_example --features chrono
+      - run: cargo run --locked -p temps --example jiff_example --features jiff
       # `just doc` runs the same doc build locally. The package step is CI-only: it catches a
       # tarball whose library cannot build (verification builds only the library, so a
       # path-only dev-dependency still slips through).
@@ -35,6 +35,11 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
       - run: cargo package --locked --workspace --exclude temps-readme-check
+      # The workspace build unifies features, so check the facade with each backend alone and
+      # with none, as a dependent that enables only one of them builds it.
+      - run: cargo check --locked -p temps --no-default-features --features chrono
+      - run: cargo check --locked -p temps --no-default-features --features jiff
+      - run: cargo check --locked -p temps --no-default-features
 
   msrv:
     runs-on: ubuntu-latest
@@ -67,5 +72,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo nextest run --locked --workspace --all-features
       - run: cargo test --doc --locked --workspace --all-features
-      - run: cargo run --locked --example chrono_example --features chrono
-      - run: cargo run --locked --example jiff_example --features jiff
+      - run: cargo run --locked -p temps --example chrono_example --features chrono
+      - run: cargo run --locked -p temps --example jiff_example --features jiff

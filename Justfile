@@ -23,13 +23,13 @@ doc:
 
 # Run chrono example
 example-chrono:
-    @echo "Running chrono example..."
-    cargo run --example chrono_example --features chrono
+    @printf 'Running chrono example...\n'
+    cargo run -p temps --example chrono_example --features chrono
 
 # Run jiff example
 example-jiff:
-    @echo -e "\nRunning jiff example..."
-    cargo run --example jiff_example --features jiff
+    @printf '\nRunning jiff example...\n'
+    cargo run -p temps --example jiff_example --features jiff
 
 # Run all examples
 examples: example-chrono example-jiff

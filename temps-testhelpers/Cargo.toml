@@ -15,3 +15,6 @@ chrono = { version = "0.4.34", optional = true }
 [features]
 default = []
 chrono = ["dep:chrono"]
+
+[package.metadata.docs.rs]
+all-features = true

@@ -47,6 +47,7 @@
 
 // ===== Error Module =====
 pub mod error;
+#[doc(hidden)]
 pub mod lexer;
 pub use error::{Result, TempsError};
 
@@ -62,12 +63,30 @@ pub use error::{Result, TempsError};
 /// ```
 /// use temps_core::{parse, Language, TimeExpression};
 ///
-/// // "now" -> TimeExpression::Now
-/// // "in 5 minutes" -> TimeExpression::Relative(...)
-/// // "2024-01-15T14:30:00Z" -> TimeExpression::Absolute(...)
-/// // "tomorrow" -> TimeExpression::Day(...)
-/// // "3:30 pm" -> TimeExpression::Time(...)
-/// // "tomorrow at 3:30 pm" -> TimeExpression::DayTime(...)
+/// let kind = |input| match parse(input, Language::English).unwrap() {
+///     TimeExpression::Now => "Now",
+///     TimeExpression::Relative(_) => "Relative",
+///     TimeExpression::RelativeSum(_) => "RelativeSum",
+///     TimeExpression::Absolute(_) => "Absolute",
+///     TimeExpression::Day(_) => "Day",
+///     TimeExpression::Time(_) => "Time",
+///     TimeExpression::TwelveHourTime(_) => "TwelveHourTime",
+///     TimeExpression::DayTime(_) => "DayTime",
+///     TimeExpression::YearlessDate { .. } => "YearlessDate",
+///     _ => "other",
+/// };
+/// assert_eq!(kind("now"), "Now");
+/// assert_eq!(kind("in 5 minutes"), "Relative");
+/// // A fraction of a day keeps whole days on the calendar: 1 day, then 12 hours.
+/// assert_eq!(kind("in 1.5 days"), "RelativeSum");
+/// assert_eq!(kind("2024-01-15T14:30:00Z"), "Absolute");
+/// assert_eq!(kind("tomorrow"), "Day");
+/// assert_eq!(kind("3:30 pm"), "Time");
+/// // 03:30 or 15:30, whichever comes next.
+/// assert_eq!(kind("half past 3"), "TwelveHourTime");
+/// assert_eq!(kind("tomorrow at 3:30 pm"), "DayTime");
+/// // The next March 15th.
+/// assert_eq!(kind("march 15"), "YearlessDate");
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
 #[non_exhaustive]
@@ -106,7 +125,7 @@ pub enum TimeExpression {
     /// an ordinary day. It is never earlier than now. At the end of the
     /// backend's range, where the next local day cannot be represented, both
     /// backends clamp to the last instant they can represent instead.
-    /// `JiffProvider` fails with a `DateCalculationError` only in the rare zone
+    /// `JiffProvider` fails with `OutOfRange` only in the rare zone
     /// where that instant reads as an earlier local date than now.
     LaterToday,
     /// A time read on the 12-hour clock with no morning or afternoon given
@@ -660,17 +679,8 @@ pub trait LanguageParser {
 pub mod constants {
     //! Common constants used across the temps library
 
-    /// Number of seconds in one hour
-    pub const SECONDS_PER_HOUR: i32 = 3600;
-
-    /// Number of seconds in one minute  
+    /// Number of seconds in one minute
     pub const SECONDS_PER_MINUTE: i32 = 60;
-
-    /// Number of minutes in one hour
-    pub const MINUTES_PER_HOUR: i32 = 60;
-
-    /// Number of hours in one day
-    pub const HOURS_PER_DAY: i32 = 24;
 
     /// Number of days in one week
     pub const DAYS_PER_WEEK: i32 = 7;
@@ -684,90 +694,27 @@ pub mod constants {
 pub mod errors {
     //! Common error messages and error handling utilities
 
-    /// Error message for when month amount must be positive
-    pub const ERR_MONTH_POSITIVE: &str = "Month amount must be a positive number";
-
-    /// Error message for when year amount must be positive
-    pub const ERR_YEAR_POSITIVE: &str = "Year amount must be a positive number";
-
-    /// Error message for invalid date calculation
-    pub const ERR_DATE_CALC_INVALID: &str = "Date calculation resulted in invalid date";
-
-    /// Error message for year calculation overflow
-    pub const ERR_YEAR_OVERFLOW: &str = "Year calculation overflow";
-
-    /// Error message for a relative amount too large for the backend to represent
+    /// The `operation` of a
+    /// [`TempsError::ArithmeticOverflow`](crate::TempsError::ArithmeticOverflow):
+    /// a relative amount larger than the backend's whole range, so it cannot
+    /// be applied from any instant.
     pub const ERR_AMOUNT_OUT_OF_RANGE: &str = "Relative amount is too large to represent as a date";
 
-    /// Error message for a result outside the backend's range that no
-    /// relative amount produced, such as a day reference or a time of day on
-    /// the backend's first or last date.
-    ///
-    /// It is meant as the `operation` of a
-    /// [`TempsError::ArithmeticOverflow`](crate::TempsError::ArithmeticOverflow)
-    /// raised while resolving an expression without an amount, such as
-    /// `tomorrow`, `next monday` or `yesterday at 3 pm`. When a relative
-    /// amount moved the result out of range, use [`ERR_AMOUNT_OUT_OF_RANGE`]
-    /// instead, so that the caller learns the amount is to blame. A backend
-    /// that can name the step that failed may report a message of its own.
+    /// The `message` of a [`TempsError::OutOfRange`](crate::TempsError::OutOfRange)
+    /// for a result outside the backend's range, such as `tomorrow` on the
+    /// backend's last date. A backend that can name the step that failed may
+    /// report a message of its own.
     ///
     /// ```
     /// use temps_core::{TempsError, errors::ERR_RESULT_OUT_OF_RANGE};
     ///
-    /// let err = TempsError::arithmetic_overflow(ERR_RESULT_OUT_OF_RANGE);
+    /// let err = TempsError::out_of_range(ERR_RESULT_OUT_OF_RANGE);
     /// assert_eq!(
     ///     err.to_string(),
-    ///     "Arithmetic overflow: Result is outside the supported date range"
+    ///     "Out of range: Result is outside the supported date range"
     /// );
     /// ```
     pub const ERR_RESULT_OUT_OF_RANGE: &str = "Result is outside the supported date range";
-
-    /// Error message for invalid date
-    pub const ERR_INVALID_DATE: &str = "Invalid date";
-
-    /// Error message for invalid time
-    pub const ERR_INVALID_TIME: &str = "Invalid time";
-
-    /// Error message for ambiguous local time
-    pub const ERR_AMBIGUOUS_TIME: &str = "Ambiguous or invalid local time";
-
-    /// Error message for failed midnight time creation
-    pub const ERR_MIDNIGHT_FAILED: &str = "Failed to create midnight time";
-
-    /// The prefix that the `Display` of
-    /// [`TempsError::DateCalculationError`](crate::TempsError::DateCalculationError)
-    /// already puts before every message.
-    ///
-    /// New code should not use it as a message: it only repeats that prefix
-    /// and says nothing of what failed. Give
-    /// [`TempsError::date_calculation`](crate::TempsError::date_calculation) a
-    /// message that names the calculation instead, with the backend's own
-    /// reason as context where there is one
-    /// ([`TempsError::date_calculation_with_source`](crate::TempsError::date_calculation_with_source)).
-    /// The built-in backends no longer report it; it stays public so that code
-    /// already using it keeps compiling.
-    ///
-    /// ```
-    /// use temps_core::{TempsError, errors::ERR_DATE_CALC_ERROR};
-    ///
-    /// // The tautology this constant makes as a message...
-    /// assert_eq!(
-    ///     TempsError::date_calculation(ERR_DATE_CALC_ERROR).to_string(),
-    ///     "Date calculation error: Date calculation error"
-    /// );
-    /// // ...and a message that says what failed.
-    /// assert_eq!(
-    ///     TempsError::date_calculation("Failed to add months").to_string(),
-    ///     "Date calculation error: Failed to add months"
-    /// );
-    /// ```
-    pub const ERR_DATE_CALC_ERROR: &str = "Date calculation error";
-
-    /// Error message for timezone conversion errors
-    pub const ERR_TIMEZONE_CONVERSION: &str = "Timezone conversion error";
-
-    /// Error message for negative relative amounts
-    pub const ERR_RELATIVE_AMOUNT_NON_NEGATIVE: &str = "Relative amount must be non-negative";
 
     /// Format error message for invalid date with components.
     ///
@@ -1029,6 +976,8 @@ macro_rules! run {
 
 /// Common parsing utilities shared across language implementations.
 ///
+/// Internal: shared with the language parsers and their tests; not covered by semver.
+///
 /// Every parser here consumes [`Token`](crate::lexer::Token)s produced by
 /// [`lex`](crate::lexer::lex) rather than characters. Lexing first is what
 /// makes keyword matching *whole-word* matching: `word_ci("day")` compares the
@@ -1068,6 +1017,7 @@ macro_rules! run {
 ///     .into_result();
 /// assert!(result.is_ok());
 /// ```
+#[doc(hidden)]
 pub mod common {
     use super::{AbsoluteTime, TimeExpression, Timezone, time_utils};
     use crate::lexer::{Token, lex};
@@ -1207,7 +1157,7 @@ pub mod common {
 
     /// Compare two strings for equality under Unicode simple lowercase folding,
     /// after [`composed`].
-    fn eq_ignore_case(a: &str, b: &str) -> bool {
+    pub(crate) fn eq_ignore_case(a: &str, b: &str) -> bool {
         composed(a)
             .flat_map(char::to_lowercase)
             .eq(composed(b).flat_map(char::to_lowercase))
@@ -1886,24 +1836,78 @@ pub mod language {
 ///
 /// Each language has its own grammar; a format listed for one language is a
 /// parse error in the other, except that ISO 8601, bare 24-hour times
-/// (`14:30`) and the `min` abbreviation (`in 5 min`) work in both.
+/// (`14:30`), dotted day-first dates (`15.03.2024`) and the glued
+/// abbreviations (`in 5min`, `in 2h`) work in both.
 ///
 /// ## English
+///
+/// English is case-insensitive and lenient about form, but a form that could
+/// mean two things (`5m`, `03/04/2024`, `friday at midnight`) is rejected
+/// with a hint rather than guessed at.
 /// - Relative: "in 5 minutes", "5 minutes ago", "an hour ago", "in a week",
-///   "in a couple of days", "a week from now"
-/// - Days: "today", "yesterday", "tomorrow", "Monday", "next Monday",
-///   "last Friday", "this weekend", "next weekend"
-/// - Times: "3:30 pm", "10:15 am", "3 pm", "14:30", "noon", "half past 3"
-/// - Dates (day first): "15/03/2024", "31-12-2025"
-/// - Combined: "tomorrow at 3:30 pm", "next Monday at 9:00 am",
-///   "tomorrow at noon", "tomorrow morning"
+///   "in a couple of days", "a week from now", "5 days from now", "2 weeks
+///   from today", "in a fortnight". Number words "one" to "nineteen" and
+///   the tens, with a hyphenated unit: "in twenty-five minutes". Halves and
+///   decimals are re-expressed exactly, as in German: "in half an hour", "in
+///   a half hour", "half an hour ago", "in an hour and a half", "in 1.5
+///   hours" (90 minutes); "in 1.5 days" is 1 day, then 12 hours
+///   ([`TimeExpression::RelativeSum`]); "in 0.1 seconds" is rejected.
+///   Abbreviations may touch the digits: "in 5min", "5mins ago", "in 2h",
+///   "2hr", "2hrs", "30s", "30sec"; a unit written out may not ("in
+///   5minutes" is rejected with a hint), and "m", glued or spaced, could be
+///   minutes or months and is rejected with a hint
+/// - Days: "today", "yesterday", "tomorrow", "the day after tomorrow",
+///   "Monday", the abbreviations "mon", "tue"/"tues", "wed",
+///   "thu"/"thur"/"thurs", "fri", "sat", "sun" (with an optional dot), "next
+///   Monday", "last Friday", "this Friday"; weeks: "next week friday",
+///   "friday next week", "next week on friday", "friday of next week"
+///   ([`WeekdayModifier::NextWeek`]), "last week friday", "friday last week"
+///   ([`WeekdayModifier::LastWeek`]), "this week friday", "friday this week"
+///   ([`WeekdayModifier::This`]); "this weekend" (the Saturday of this
+///   Monday-to-Sunday week, perhaps past), "next weekend", "last weekend".
+///   Bare "next week" and "last week" are rejected with a hint
+/// - Times: "3:30 pm", "10:15 am", "3 pm", "3pm", "3 a.m.", "3 A.M", "14:30",
+///   "noon", "midnight", "teatime". "half past 3", "quarter past four",
+///   "quarter to 5" are on the 12-hour clock
+///   ([`TimeExpression::TwelveHourTime`], whichever reading comes next) unless
+///   an am/pm fixes them ("half past 3 pm"); their hour is 1-12, or "noon" or
+///   "midnight"
+/// - Dates: "15 march 2024", "15th march 2024", "march 15 2024", "march 15th,
+///   2024", "the 15th of march 2024", "on march 15th", with month
+///   abbreviations ("mar", "sept.", …); an ordinal suffix must fit its number
+///   ("2th" is rejected with a hint). Numeric: "15.03.2024" (day first),
+///   "2024/03/15", and "13/04/2024" or "04/13/2024", which are read whichever
+///   way is a date; when both numbers are 12 or less ("03/04/2024") the date
+///   is rejected with a hint. Two-digit years: 00-69 are 2000-2069, 70-99
+///   1970-1999. Without a year ("on march 15th", "march 15 at 3pm") a date is
+///   a [`TimeExpression::YearlessDate`], its next occurrence. A weekday may
+///   come first and must match: "friday, march 15 2024". A date takes a time:
+///   "15th march 2024 at 14:30", "march 15 2024 3pm"
+/// - Combined: "tomorrow at 3:30 pm", "next Monday at 9:00 am", "tomorrow
+///   3pm", "monday 9am" (without "at", a time needs am/pm or a colon),
+///   "tomorrow at noon", "noon tomorrow", "tomorrow morning", "tonight",
+///   "this evening". After "at" an hour may stand alone: "today at 9" is
+///   [`TimeExpression::TwelveHourToday`], as "today at half past 3"; after
+///   any other day a 12-hour time is read in the daytime, 7-11 a.m., 12 noon,
+///   1-6 p.m. ("tomorrow at 9" is 09:00, "monday at 5" 17:00, "tomorrow at
+///   half past 3" 15:30). A part of the day reads the hour: "tonight at 9"
+///   (21:00; 5-11 are p.m., 1-4 the coming small hours, 12 midnight), "this
+///   evening at 8", "this afternoon at 3", "this morning at 9", "tomorrow
+///   evening at 8", "friday night at 1" (Saturday 01:00); an hour the part
+///   cannot hold is rejected with a hint
+/// - Midnight with a day is the one that ends it: "today at midnight" and
+///   "tonight at 12" are tomorrow 00:00, "tomorrow at midnight" and
+///   "midnight tomorrow" the day after's; after a weekday or a date it is
+///   rejected as ambiguous. Bare "midnight" is the next 00:00
+/// - Vague: "later" (in two hours), "later today", "eod"
 ///
 /// ## German
 ///
 /// German is strict: it accepts the forms native speakers write, with
 /// capitalised nouns (`Minuten`, `Montag`, `Uhr`, `März`) and correct
-/// agreement; a miscased noun or a wrong form is rejected with a hint naming
-/// the right one.
+/// agreement. Most miscased or wrong forms are rejected with a hint naming
+/// the right one; some, such as a lower-case weekday abbreviation (`mo`),
+/// are simply not recognised.
 /// - Relative: "in 5 Minuten", "vor 2 Stunden", "in einer Woche", "vor 1
 ///   Tag", "in vierzehn Tagen", "in fünfundvierzig Minuten" (number words up
 ///   to "hundert"), and the abbreviations "in 5 min", "in 5 Min.", "in 2 Std.",

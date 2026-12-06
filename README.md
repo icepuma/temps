@@ -91,29 +91,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ### Supported Formats
 
 **Relative times**:
-- English: `in 5 minutes`, `2 hours ago`
+- English: `in 5 minutes`, `2 hours ago`, `5 days from now`, `in half an hour`, `in an hour and a half`, `in 1.5 hours` (90 minutes), `in 1.5 days` (1 day, then 12 hours), `in twenty-five minutes`, `in 5min`, `in 2hrs`, `in 30s` (`5m` is rejected: write `min` or `months`)
 - German: `in 5 Minuten`, `vor 2 Stunden`, `in einer halben Stunde`, `vor anderthalb Tagen` (1 day, then 12 hours), `in 1,5 Stunden`, `in einer Viertelstunde`, `in 3 Stunden und 20 Minuten`, `in 2 Stunden 20 Minuten`, `in vierzehn Tagen`, `in ein paar Tagen`, `in einer viertel Stunde`, `in einem Vierteljahr`, `in einem Dreivierteljahr`, `in einem Jahr und 6 Monaten` (18 months), `in einem Vierteljahr und 2 Monaten` (5 months), `in anderthalb Tagen und 3 Stunden`, `in 5 Min.`, `in 5min`, `in 2 h`, `vor 2h`
 
 **Day references**:
-- English: `today`, `yesterday`, `tomorrow`
-- German: `heute`, `gestern`, `morgen`, `übermorgen` (with a time from 04:00, said before 04:00 they count from the coming morning), `heute in einer Woche`, `heute vor einer Woche`, `morgen in 14 Tagen`
+- English: `today`, `yesterday`, `tomorrow`, `the day after tomorrow`, `tonight`, `this evening`
+- German: `heute`, `gestern`, `morgen`, `übermorgen`. With a time of 04:00 or later, `morgen` and `übermorgen` count from the morning after the current night, so at 01:30 `morgen früh` is today 08:00; `heute in einer Woche`, `heute vor einer Woche`, `morgen in 14 Tagen`
 
 **Weekdays**:
-- English: `monday`/`mon`, `tuesday`/`tue`, etc.
-- Modifiers: `next monday`, `last friday`
+- English: `monday`/`mon`, `tuesday`/`tue`/`tues`, `thursday`/`thu`/`thurs`, etc., with an optional dot
+- Modifiers: `next monday`, `last friday`, `next week friday` / `friday next week` (Friday of next week), `friday last week`, `friday this week` (this week's, perhaps past), `this weekend` (this week's Saturday, perhaps past), `next weekend`, `last weekend`
 - German: `Montag`/`Mo`, `Dienstag`/`Di`, etc. (capitalised, like the nouns; function words such as `um`, `in`, `nächsten` are lower-case, though the first word may start with a capital; never all-caps)
 - Modifiers: `nächsten Montag` (the next Monday after today), `übernächsten Montag` (the one after that), `letzten Freitag`, `vorigen Freitag`, `Freitag nächste Woche` / `nächste Woche Freitag` (Friday of next week), `letzte Woche Freitag`, `übernächste Woche Freitag`, `diese Woche Freitag` / `Freitag dieser Woche` (this week's, perhaps past), `vorletzten Freitag`, `Freitag in 2 Wochen`, `in 2 Wochen am Freitag` (Friday of the week after next), `vorletzte Woche Freitag`, `nächste Freitagnacht` (`Nacht` is feminine), `in der Freitagnacht`, `Freitagnacht um 2` (said Saturday at 01:30, today 02:00)
 
 **Time formats**:
-- English: `3:30 pm`, `10:15 am`, `14:30`
+- English: `3:30 pm`, `10:15 am`, `3pm`, `3 a.m.`, `14:30`, `noon`, `midnight`, `half past 3` / `quarter to four` (3:30 or 15:30, whichever comes next), `half past 3 pm`
 - German: `14:30`, `9:45 Uhr`, `14.30 Uhr`, `um 15 Uhr`, `14 Uhr 30`, `um 8 Uhr abends`, `um 7 Uhr früh`, `um acht`, `um 8` (8:00 or 20:00), `acht Uhr`, `acht Uhr dreißig`, `zwanzig Uhr`, `zehn nach acht`, `fünf nach acht Uhr`, `drei vor acht`, `fünf vor halb acht`, `mittags`, `um Mitternacht`, `halb vier` (3:30 or 15:30, whichever comes next), `Viertel nach drei`, `viertel acht` (7:15 or 19:15), `dreiviertel vier` (3:45 or 15:45)
 
 **Combined day and time**:
-- English: `tomorrow at 3:30 pm`, `next monday at 9:00 am`
+- English: `tomorrow at 3:30 pm`, `next monday at 9:00 am`, `tomorrow 3pm`, `tomorrow at 9` (09:00), `monday at 5` (17:00), `today at 9` (9:00 or 21:00, whichever has not passed), `tonight at 9` (21:00), `this afternoon at 3`, `tomorrow evening at 8`, `noon tomorrow`, `today at midnight` (the midnight that ends today)
 - German: `morgen um 14:30`, `nächsten Montag um 21:00 Uhr`, `morgen um halb vier` (15:30), `heute Abend`, `heute Abend um 8 Uhr` (20:00), `morgen 15 Uhr`, `Freitag, 20 Uhr`, `heute Abend, 20 Uhr`, `Mo 15:30`, `morgen mittags`, `heute zu Mittag`, `morgen früh`, `Freitagabend`, `heute um Mitternacht` (the midnight that ends today)
 
 **Date formats**:
-- English: `15/03/2024`, `31-12-2025` (DD/MM/YYYY or DD-MM-YYYY)
+- English: `15 march 2024`, `march 15th, 2024`, `the 15th of march 2024`, `friday, march 15 2024` (the weekday must match), `15th march 2024 at 14:30`, `15.03.2024`, `2024/03/15`, `15/03/2024` and `03/15/2024` (read whichever way is a date; `03/04/2024` is rejected as ambiguous); without a year, the next occurrence: `on march 15th`, `march 15 at 3pm`
 - German: `15.03.2024` (DD.MM.YYYY), `05.03.24`, `am 15. März 2024`, `3. Sept. 2025`, `15.03.2024 um 14 Uhr`, `15.03.2024 14:30`, `Freitag, 15.03.2024`, `Freitag, den 15. März 2024`, `am Freitag, den 15. März 2024` (the weekday must match), `am 15. März abends` (18:00); without a year, the next occurrence: `am 1. März`, `15.03.`, `am ersten März um 14 Uhr`
 
 **Special keywords**:

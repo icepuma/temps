@@ -119,6 +119,123 @@ fn corpus_of_phrases_parses_to_its_recorded_meaning() {
     );
 }
 
+/// Every variant of [`TimeExpression`](temps_core::TimeExpression),
+/// [`DayReference`](temps_core::DayReference) and
+/// [`WeekdayModifier`](temps_core::WeekdayModifier) a language produces is
+/// pinned by at least three rows of that language, so a change to any one of
+/// them shows up here.
+#[test]
+fn corpus_pins_every_variant_in_every_language_that_has_it() {
+    const BOTH: &[&str] = &["en", "de"];
+    const GERMAN: &[&str] = &["de"];
+    // A variant, how its `Debug` rendering is recognised, and the languages
+    // that produce it.
+    let expression = |name: &'static str| {
+        move |expected: &str| {
+            expected == name
+                || expected.starts_with(&format!("{name}("))
+                || expected.starts_with(&format!("{name} {{"))
+        }
+    };
+    let day = |name: &'static str| {
+        move |expected: &str| {
+            [format!("Day({name}"), format!("day: {name}")]
+                .iter()
+                .any(|form| {
+                    expected.match_indices(form.as_str()).any(|(at, _)| {
+                        !expected[at + form.len()..]
+                            .starts_with(|c: char| c.is_ascii_alphanumeric())
+                    })
+                })
+        }
+    };
+    let modifier = |name: &'static str| {
+        move |expected: &str| {
+            let form = format!("Some({name}");
+            expected.match_indices(form.as_str()).any(|(at, _)| {
+                !expected[at + form.len()..].starts_with(|c: char| c.is_ascii_alphanumeric())
+            })
+        }
+    };
+    type Matcher = Box<dyn Fn(&str) -> bool>;
+    let mut variants: Vec<(String, Matcher, &[&str])> = Vec::new();
+    for name in [
+        "Now",
+        "Relative",
+        "Absolute",
+        "Day",
+        "Time",
+        "Date",
+        "DayTime",
+        "LaterToday",
+        "TwelveHourTime",
+        "TwelveHourToday",
+        "RelativeSum",
+        "YearlessDate",
+    ] {
+        variants.push((
+            format!("TimeExpression::{name}"),
+            Box::new(expression(name)),
+            BOTH,
+        ));
+    }
+    for (name, languages) in [
+        ("Today", BOTH),
+        ("Yesterday", BOTH),
+        ("Tomorrow", BOTH),
+        ("DayBeforeYesterday", BOTH),
+        ("DayAfterTomorrow", BOTH),
+        ("Weekday", BOTH),
+        ("DaysFromToday", GERMAN),
+        ("AfterNight", GERMAN),
+    ] {
+        variants.push((
+            format!("DayReference::{name}"),
+            Box::new(day(name)),
+            languages,
+        ));
+    }
+    for (name, languages) in [
+        ("Last", BOTH),
+        ("Next", BOTH),
+        ("This", BOTH),
+        ("NextWeek", BOTH),
+        ("AfterNext", GERMAN),
+        ("LastWeek", BOTH),
+        ("WeekAfterNext", GERMAN),
+        ("BeforeLast", GERMAN),
+        ("InWeeks", GERMAN),
+        ("WeekBeforeLast", GERMAN),
+        ("WeeksAhead", GERMAN),
+        ("AfterNight", BOTH),
+    ] {
+        variants.push((
+            format!("WeekdayModifier::{name}"),
+            Box::new(modifier(name)),
+            languages,
+        ));
+    }
+
+    let cases = cases();
+    let mut thin = Vec::new();
+    for (variant, matches, languages) in &variants {
+        for &language in *languages {
+            let rows = cases
+                .iter()
+                .filter(|case| case.lang_tag == language && matches(case.expected))
+                .count();
+            if rows < 3 {
+                thin.push(format!("{variant} in [{language}]: {rows} row(s)"));
+            }
+        }
+    }
+    assert!(
+        thin.is_empty(),
+        "variants pinned by fewer than three corpus rows:\n{}",
+        thin.join("\n")
+    );
+}
+
 /// Rewrite the expectations in place, then fail so a blessing run is never
 /// mistaken for a passing one.
 fn bless(cases: &[Case<'_>]) {

@@ -743,8 +743,8 @@ fn inexact_or_malformed_decimals_are_rejected() {
             "{input:?} must not parse"
         );
     }
-    // English has no decimal amounts, with either separator.
-    for input in ["in 1,5 hours", "in 1.5 hours", "1,5 hours ago"] {
+    // English writes a decimal amount with a point, never a comma.
+    for input in ["in 1,5 hours", "1,5 hours ago"] {
         assert!(
             parse(input, Language::English).is_err(),
             "{input:?} must not parse"
@@ -2728,4 +2728,81 @@ fn round_nine_diagnostics() {
         .unwrap_err()
         .to_string();
     assert!(!message.contains("12 Uhr"), "{message}");
+}
+
+/// The night after the Sunday of a counted week is the Monday of the week
+/// after it: `übernächste Woche` is two weeks on, so its Sunday night ends in
+/// the third.
+#[test]
+fn a_counted_weeks_sunday_night_ends_in_the_following_week() {
+    use temps_core::Weekday::Monday;
+    use temps_core::WeekdayModifier::WeeksAhead;
+    for (input, weeks) in [
+        ("übernächste Woche Sonntagnacht um 2", 3),
+        ("übernächste Woche in der Sonntagnacht um 2", 3),
+        ("in 3 Wochen in der Sonntagnacht um 2", 4),
+    ] {
+        assert_eq!(
+            parse_de(input),
+            on(weekday(Monday, Some(WeeksAhead(weeks))), at(2, 0)),
+            "{input:?}"
+        );
+    }
+    // `um Mitternacht` after a weekday could be either end of it.
+    rejects_with(
+        "übernächste Woche Sonntag um Mitternacht",
+        "could be either end",
+    );
+}
+
+#[test]
+fn a_sum_keeps_each_unit_and_rejects_an_overflowing_total() {
+    use Direction::Future;
+    use TimeUnit::{Day, Year};
+    assert_eq!(
+        parse_de("in einem Jahr und 3 Tagen"),
+        sum((1, Year), (3, Day), Future)
+    );
+    for input in [
+        "in 9223372036854775807 Wochen und 1 Tag",
+        "in 768614336404564651 Jahren und 1 Monat",
+    ] {
+        rejects_with(input, "number too large");
+    }
+}
+
+/// The sentence starts at the first word, after any leading space, and only
+/// there may a word be capitalised.
+#[test]
+fn a_sentence_initial_capital_means_the_same_as_lower_case() {
+    for input in [
+        "morgen um 8",
+        "nächsten Freitag",
+        "übermorgen",
+        "heute Abend",
+        "in 5 Minuten",
+        "vor 3 Tagen",
+        "halb acht",
+        "zehn nach acht",
+        "gestern um 8 Uhr",
+        "letzte Woche Freitag",
+    ] {
+        let mut chars = input.chars();
+        let first = chars.next().unwrap();
+        let capitalised: String = first.to_uppercase().chain(chars).collect();
+        assert_eq!(parse_de(&capitalised), parse_de(input), "{capitalised:?}");
+        assert_eq!(
+            parse_de(&format!(" {capitalised}")),
+            parse_de(input),
+            "leading space before {capitalised:?}"
+        );
+    }
+    rejects_with("15.03.2027 Um 8 Uhr", "write `um`");
+}
+
+#[test]
+fn a_bare_eins_names_the_hour_forms() {
+    for input in ["eins", "morgen eins"] {
+        rejects_with(input, "write `um eins` or `ein Uhr`");
+    }
 }
