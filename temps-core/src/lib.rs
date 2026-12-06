@@ -100,6 +100,26 @@ pub enum TimeExpression {
     /// `JiffProvider` fails with a `DateCalculationError` only in the rare zone
     /// where that instant reads as an earlier local date than now.
     LaterToday,
+    /// A time read on the 12-hour clock with no morning or afternoon given
+    /// (e.g. German "halb acht", "Viertel nach zwölf").
+    ///
+    /// `hour` is the hour as on a clock face, 1-12, and `meridiem` is `None`:
+    /// "halb acht" is 7:30, "halb eins" 12:30. Resolves to whichever of the
+    /// a.m. reading (`hour % 12`) and the p.m. reading (12 hours later) comes
+    /// next, each taken as a bare [`Time`](TimeExpression::Time) would be:
+    /// "halb acht" asked at 10:00 is 19:30 today, asked at 06:00 07:30 today.
+    TwelveHourTime(Time),
+    /// Two relative amounts in the same direction, applied one after the
+    /// other, the larger unit first (e.g. German "in 2,5 Tagen" = 2 days,
+    /// then 12 hours; "in 3 Stunden und 20 Minuten").
+    ///
+    /// Each part resolves exactly as [`Relative`](TimeExpression::Relative)
+    /// does, from the result of the one before, so a day part keeps the
+    /// wall-clock time and an hour part counts elapsed time: across a
+    /// daylight-saving change, "in 2,5 Tagen" lands 12 wall-clock hours after
+    /// "in 2 Tagen". The parsers produce this only when one amount cannot say
+    /// it; anything a single unit holds stays `Relative`.
+    RelativeSum([RelativeTime; 2]),
 }
 
 /// Represents a time relative to the current moment.
@@ -1745,31 +1765,57 @@ pub mod language {
 ///   Tag"; the noun agrees with the amount as after `in`/`vor`: singular
 ///   after "1" and "einer"/"einem" (by gender), the dative plural otherwise,
 ///   so "in 2 Tage" and "in eine Woche" are rejected. Fractions are
-///   re-expressed exactly in a smaller unit: "in einer halben Stunde"
+///   re-expressed exactly in smaller units: "in einer halben Stunde"
 ///   (30 minutes), "vor einem halben Jahr" (6 months), "in einer
 ///   Viertelstunde", "in einer Dreiviertelstunde", "in anderthalb Stunden"
-///   (90 minutes), "vor eineinhalb Tagen" (36 hours), "in zweieinhalb
-///   Stunden", and decimals with a comma: "in 1,5 Stunden" (90 minutes),
-///   "vor 2,5 Tagen" (60 hours), "in 1,25 Jahren" (15 months). A fraction
-///   becomes the largest unit that holds it exactly, down to seconds (or to
-///   months, for years); one that no unit holds exactly, like "in einem
-///   halben Monat" or "in 0,1 Sekunden", is rejected
+///   (90 minutes), "in zweieinhalb Stunden", and decimals with a comma: "in
+///   1,5 Stunden" (90 minutes), "in 1,25 Jahren" (15 months). A fraction of
+///   a day or week keeps its whole days on the calendar and adds the rest as
+///   elapsed time ([`TimeExpression::RelativeSum`]): "vor 2,5 Tagen" is 2
+///   days, then 12 hours; "in 1,5 Wochen" 10 days, then 12 hours; "in einem
+///   halben Tag" 12 hours. Any other fraction becomes the largest unit that
+///   holds it exactly, down to seconds (or to months, for years); one that no
+///   unit holds exactly, like "in einem halben Monat" or "in 0,1 Sekunden",
+///   is rejected. Two whole amounts join with "und", the larger unit first:
+///   "in 3 Stunden und 20 Minuten", "vor 2 Tagen und 3 Stunden"
 /// - Days: "heute", "gestern", "morgen", "übermorgen", "Montag",
 ///   "nächsten Montag", "nächster Montag", "letzten Freitag", "diesen
 ///   Mittwoch", "am kommenden Dienstag"
 /// - Times (24-hour): "14:30", "9:45 Uhr", "14.30 Uhr" (the dot needs "Uhr"),
 ///   "15 Uhr", "0 Uhr", "um 15 Uhr",
 ///   "mittags", "zu Mittag", "Mitternacht", "um Mitternacht"
-/// - Times (12-hour clock, hours 1-12): "halb vier" (3:30), "Viertel nach
-///   drei", "Viertel vor vier", "um halb acht", and the regional "viertel
-///   acht" (7:15), "dreiviertel vier" (3:45), all on the 12-hour clock:
-///   "Viertel nach zwölf" is 12:15, "halb eins" 12:30
+/// - Times (12-hour clock, hours 1-12): "halb vier" (half past three),
+///   "Viertel nach drei", "Viertel vor vier", "um halb acht", and the
+///   regional "viertel acht" (7:15), "dreiviertel vier" (3:45). German has no
+///   a.m./p.m., so on their own these are
+///   [`TimeExpression::TwelveHourTime`], whichever reading comes next: "halb
+///   acht" at 10:00 is 19:30. "Viertel nach zwölf" is 12:15 or 00:15, "halb
+///   eins" 12:30 or 00:30
+/// - Part of the day after a clock time: "um 8 Uhr abends" (20:00), "15 Uhr
+///   nachmittags", "halb acht abends", "um 7 Uhr morgens", "um 2 Uhr nachts"
+///   (the next 02:00), "um 10 Uhr vormittags", "um 12 Uhr mittags"
 /// - Dates: "15.03.2024"
 /// - Combined: "morgen um 14:30", "nächsten Montag um 21:00 Uhr",
-///   "morgen um 15 Uhr", "morgen um halb vier", "morgen um viertel acht",
-///   "morgen um Mitternacht", "heute Abend", "heute Nacht", "heute Mittag",
-///   "morgen früh" (not "morgen Morgen"), "Freitag Abend", and the one-word
-///   "Freitagabend", "am Montagmorgen", "Montagabend um 20 Uhr"
+///   "morgen um 15 Uhr", "morgen um 8 Uhr abends", "heute Abend", "heute
+///   Vormittag", "heute Nacht" (22:00), "heute Mittag", "morgen früh" (not
+///   "morgen Morgen"), "Freitag Abend", and the one-word "Freitagabend",
+///   "am Montagmorgen", "Montagvormittag"; a part of the day takes a time:
+///   "heute Abend um 20 Uhr", "morgen früh um 7 Uhr", "Montagabend um 20 Uhr"
+/// - How a day reads a clock time: digits stay on the 24-hour clock ("morgen
+///   um 8 Uhr" is 08:00), while a 12-hour form is read in the daytime, 7-11
+///   a.m., 12 noon, 1-6 p.m. ("morgen um halb vier" is 15:30, "morgen um
+///   halb acht" 07:30). A part of the day reads any hour of 1-12, digits
+///   included, and an hour it cannot hold is rejected: Morgen/früh 4-11,
+///   Vormittag 8-12, Mittag 11-14, Nachmittag 12-18, Abend 17-23, Nacht 20-23
+///   and 0-4 of the next day ("Freitagabend um 8 Uhr" is Friday 20:00,
+///   "Freitagnacht um 2 Uhr" Saturday 02:00, "heute Nacht um 1 Uhr" tomorrow
+///   01:00; "Montagmorgen um 20 Uhr" is an error). The day after
+///   "übermorgen", or after a weekday with "nächsten"/"letzten", has no name,
+///   so a night time that falls there is rejected
+/// - "<Tag> um Mitternacht" is the midnight that ends the day: "heute um
+///   Mitternacht" is tomorrow 00:00, "gestern um Mitternacht" today 00:00.
+///   After "übermorgen" or a weekday it is rejected, with a hint to write
+///   e.g. "Dienstag um 0 Uhr"
 /// - Vague: "später", "heute später", "später am Tag"
 ///
 /// ## ISO 8601 (both languages)

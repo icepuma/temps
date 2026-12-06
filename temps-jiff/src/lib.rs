@@ -497,6 +497,25 @@ impl TimeParser for JiffProvider {
                     }))
                 }
             }
+            TimeExpression::TwelveHourTime(time) => {
+                // Both readings resolve as bare times; the earlier comes next.
+                let am = temps_core::Time {
+                    hour: time.hour % 12,
+                    meridiem: None,
+                    ..time
+                };
+                let pm = temps_core::Time {
+                    hour: am.hour + 12,
+                    ..am
+                };
+                let am = self.parse_expression(TimeExpression::Time(am))?;
+                let pm = self.parse_expression(TimeExpression::Time(pm))?;
+                Ok(am.min(pm))
+            }
+            TimeExpression::RelativeSum([first, second]) => {
+                let first = self.parse_expression(TimeExpression::Relative(first))?;
+                Self::at(first).parse_expression(TimeExpression::Relative(second))
+            }
             TimeExpression::DayTime(day_time) => {
                 // Only the requested wall time is converted to an instant. Going
                 // through the day's midnight first would fail on a day whose

@@ -831,6 +831,23 @@ fn invalid_programmatic_inputs_are_rejected() {
     ));
 }
 
+#[test]
+fn a_relative_sum_overflows_like_a_single_amount() {
+    let provider = ChronoProvider::at(instant_at_utc(2024, 6, 15, 12, 0));
+    for input in [
+        "in 1000000000000000000,5 Tagen",
+        "in 9223372036854775807 Tagen und 1 Stunde",
+    ] {
+        let error = provider
+            .parse_expression(parse(input, Language::German).unwrap())
+            .unwrap_err();
+        assert!(
+            matches!(error, TempsError::ArithmeticOverflow { .. }),
+            "{input:?}: {error:?}"
+        );
+    }
+}
+
 // ===== Zone-dependent behaviour =====
 //
 // `TZ` is process-wide, so a test that sets it would corrupt every test running
@@ -921,6 +938,11 @@ fn santiago_suite() {
 #[test]
 fn tokyo_suite() {
     run_zone_suite("Asia/Tokyo", "zone_pinned::tokyo");
+}
+
+#[test]
+fn berlin_suite() {
+    run_zone_suite("Europe/Berlin", "zone_pinned::berlin");
 }
 
 /// Tests that only make sense in a specific time zone.
@@ -1663,6 +1685,66 @@ mod zone_pinned {
         assert_eq!(
             resolved.with_timezone(&Utc),
             midnight - TimeDelta::nanoseconds(1)
+        );
+    }
+
+    // --- Europe/Berlin: spring forward 2024-03-31 02:00, fall back 2024-10-27 03:00 ---
+
+    /// A fraction of a day keeps its whole days on the calendar, and only the
+    /// rest is elapsed time: across the spring-forward night `in 2,5 Tagen`
+    /// is 12 wall-clock hours after `in 2 Tagen`, where 60 elapsed hours
+    /// would be 13.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_fractional_days_keep_calendar_days_across_a_transition() {
+        // 12:00 local, CET (+01:00) and CEST (+02:00) respectively.
+        let spring = instant_at_utc(2024, 3, 30, 11, 0);
+        let autumn = instant_at_utc(2024, 10, 26, 10, 0);
+        let after_spring = instant_at_utc(2024, 4, 1, 10, 0);
+        assert_eq!(spring.hour(), 12, "expected 12:00 local in Europe/Berlin");
+        for (now, input, expected) in [
+            (spring, "in 2 Tagen", civil(2024, 4, 1, 12, 0)),
+            (spring, "in 2,5 Tagen", civil(2024, 4, 2, 0, 0)),
+            (spring, "in anderthalb Tagen", civil(2024, 4, 1, 0, 0)),
+            (spring, "in 1,5 Wochen", civil(2024, 4, 10, 0, 0)),
+            (spring, "in einer halben Woche", civil(2024, 4, 3, 0, 0)),
+            (autumn, "in 2,5 Tagen", civil(2024, 10, 29, 0, 0)),
+            (after_spring, "vor 2,5 Tagen", civil(2024, 3, 30, 0, 0)),
+            (spring, "in 2 Tagen und 12 Stunden", civil(2024, 4, 2, 0, 0)),
+            // Hours stay elapsed time.
+            (spring, "in 36 Stunden", civil(2024, 4, 1, 1, 0)),
+        ] {
+            let resolved = resolve(&ChronoProvider::at(now), input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?} from {now}");
+        }
+    }
+
+    /// The German clock forms resolve the same way as in the jiff backend.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_twelve_hour_times_and_parts_of_the_day() {
+        // Sunday 2026-12-06, 10:00 CET.
+        let now = instant_at_utc(2026, 12, 6, 9, 0);
+        let provider = ChronoProvider::at(now);
+        for (input, expected) in [
+            ("halb acht", civil(2026, 12, 6, 19, 30)),
+            ("halb eins", civil(2026, 12, 6, 12, 30)),
+            ("Viertel nach zwölf", civil(2026, 12, 6, 12, 15)),
+            ("morgen um halb vier", civil(2026, 12, 7, 15, 30)),
+            ("Freitagabend um 8 Uhr", civil(2026, 12, 11, 20, 0)),
+            ("Freitagnacht um 2 Uhr", civil(2026, 12, 12, 2, 0)),
+            ("heute Nacht um 1 Uhr", civil(2026, 12, 7, 1, 0)),
+            ("heute um Mitternacht", civil(2026, 12, 7, 0, 0)),
+            ("um 2 Uhr nachts", civil(2026, 12, 7, 2, 0)),
+        ] {
+            let resolved = resolve(&provider, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?}");
+        }
+        // 23:00: the next half past twelve is 00:30.
+        let late = ChronoProvider::at(instant_at_utc(2026, 12, 6, 22, 0));
+        assert_eq!(
+            resolve(&late, "halb eins", Language::German).naive_local(),
+            civil(2026, 12, 7, 0, 30)
         );
     }
 }
