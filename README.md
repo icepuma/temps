@@ -92,17 +92,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 **Relative times**:
 - English: `in 5 minutes`, `2 hours ago`
-- German: `in 5 Minuten`, `vor 2 Stunden`, `in einer halben Stunde`, `vor anderthalb Tagen` (1 day, then 12 hours), `in 1,5 Stunden`, `in einer Viertelstunde`, `in 3 Stunden und 20 Minuten`, `in 2 Stunden 20 Minuten`, `in vierzehn Tagen`, `in ein paar Tagen`, `in einer viertel Stunde`, `in 5 Min.`, `in 5min`, `in 2 h`, `vor 2h`
+- German: `in 5 Minuten`, `vor 2 Stunden`, `in einer halben Stunde`, `vor anderthalb Tagen` (1 day, then 12 hours), `in 1,5 Stunden`, `in einer Viertelstunde`, `in 3 Stunden und 20 Minuten`, `in 2 Stunden 20 Minuten`, `in vierzehn Tagen`, `in ein paar Tagen`, `in einer viertel Stunde`, `in einem Vierteljahr`, `in 5 Min.`, `in 5min`, `in 2 h`, `vor 2h`
 
 **Day references**:
 - English: `today`, `yesterday`, `tomorrow`
-- German: `heute`, `gestern`, `morgen` (with a time from 04:00, said before 04:00 it means the coming morning), `heute in einer Woche`, `morgen in 14 Tagen`
+- German: `heute`, `gestern`, `morgen` (with a time from 04:00, said before 04:00 it means the coming morning), `heute in einer Woche`, `heute vor einer Woche`, `morgen in 14 Tagen`
 
 **Weekdays**:
 - English: `monday`/`mon`, `tuesday`/`tue`, etc.
 - Modifiers: `next monday`, `last friday`
 - German: `Montag`/`mo`, `Dienstag`/`di`, etc.
-- Modifiers: `nächsten Montag` (the next Monday after today), `übernächsten Montag` (the one after that), `letzten Freitag`, `vorigen Freitag`, `Freitag nächste Woche` / `nächste Woche Freitag` (Friday of next week)
+- Modifiers: `nächsten Montag` (the next Monday after today), `übernächsten Montag` (the one after that), `letzten Freitag`, `vorigen Freitag`, `Freitag nächste Woche` / `nächste Woche Freitag` (Friday of next week), `letzte Woche Freitag`, `übernächste Woche Freitag`
 
 **Time formats**:
 - English: `3:30 pm`, `10:15 am`, `14:30`
@@ -114,7 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 **Date formats**:
 - English: `15/03/2024`, `31-12-2025` (DD/MM/YYYY or DD-MM-YYYY)
-- German: `15.03.2024` (DD.MM.YYYY), `05.03.24`, `am 15. März 2024`, `3. Sept. 2025`, `15.03.2024 um 14 Uhr`, `15.03.2024 14:30`, `Freitag, 15.03.2024` (the weekday must match); without a year, the next occurrence: `am 1. März`, `15.03.`, `am ersten März um 14 Uhr`
+- German: `15.03.2024` (DD.MM.YYYY), `05.03.24`, `am 15. März 2024`, `3. Sept. 2025`, `15.03.2024 um 14 Uhr`, `15.03.2024 14:30`, `Freitag, 15.03.2024`, `Freitag, den 15. März 2024` (the weekday must match); without a year, the next occurrence: `am 1. März`, `15.03.`, `am ersten März um 14 Uhr`
 
 **Special keywords**:
 - English: `now`

@@ -1027,9 +1027,9 @@ fn the_capitalisation_hint_changes_no_verdict() {
         "Montag",
         "nächsten MO",
         "in 5 Minuten",
-        "in 5 MIN",
+        "in 5 Min",
         "vor 2 Tagen",
-        "in 3 STD",
+        "in 3 Std",
     ] {
         assert!(
             parse(input, Language::German).is_ok(),

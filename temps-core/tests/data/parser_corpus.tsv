@@ -2122,17 +2122,17 @@ de	months	ERR
 en	months	ERR
 de	morgen	Day(Tomorrow)
 en	morgen	ERR
-de	morgen UM 10:00 Uhr	DayTime(DayTime { day: TomorrowAfterNight, time: Time { hour: 10, minute: 0, second: 0, meridiem: None } })
+de	morgen UM 10:00 Uhr	DayTime(DayTime { day: AfterNight(1), time: Time { hour: 10, minute: 0, second: 0, meridiem: None } })
 en	morgen UM 10:00 Uhr	ERR
-de	morgen um 10:00	DayTime(DayTime { day: TomorrowAfterNight, time: Time { hour: 10, minute: 0, second: 0, meridiem: None } })
+de	morgen um 10:00	DayTime(DayTime { day: AfterNight(1), time: Time { hour: 10, minute: 0, second: 0, meridiem: None } })
 en	morgen um 10:00	ERR
-de	morgen um 10:00 Uhr	DayTime(DayTime { day: TomorrowAfterNight, time: Time { hour: 10, minute: 0, second: 0, meridiem: None } })
+de	morgen um 10:00 Uhr	DayTime(DayTime { day: AfterNight(1), time: Time { hour: 10, minute: 0, second: 0, meridiem: None } })
 en	morgen um 10:00 Uhr	ERR
-de	morgen um 14:05	DayTime(DayTime { day: TomorrowAfterNight, time: Time { hour: 14, minute: 5, second: 0, meridiem: None } })
+de	morgen um 14:05	DayTime(DayTime { day: AfterNight(1), time: Time { hour: 14, minute: 5, second: 0, meridiem: None } })
 en	morgen um 14:05	ERR
 de	morgen um 14:5	ERR
 en	morgen um 14:5	ERR
-de	morgen um 15:30	DayTime(DayTime { day: TomorrowAfterNight, time: Time { hour: 15, minute: 30, second: 0, meridiem: None } })
+de	morgen um 15:30	DayTime(DayTime { day: AfterNight(1), time: Time { hour: 15, minute: 30, second: 0, meridiem: None } })
 en	morgen um 15:30	ERR
 de	morgen um 24:00	ERR
 en	morgen um 24:00	ERR

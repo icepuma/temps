@@ -1563,13 +1563,21 @@ fn german_weekday_modifiers_and_days_from_today() {
     ] {
         assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
     }
-    // Past jiff's range: an error, not a panic.
+    // Past jiff's range: an overflow of the amount, as for `in <n> Tagen`.
     let provider = JiffProvider::at(utc(2024, 1, 1, 0, 0));
-    let expression = parse("heute in 2000000000 Tagen", Language::German).unwrap();
-    assert!(matches!(
-        provider.parse_expression(expression),
-        Err(TempsError::DateCalculationError { .. })
-    ));
+    for input in [
+        "heute in 2000000000 Tagen",
+        "morgen in 999999999 Tagen um 8 Uhr",
+    ] {
+        let expression = parse(input, Language::German).unwrap();
+        assert!(
+            matches!(
+                provider.parse_expression(expression),
+                Err(TempsError::ArithmeticOverflow { .. })
+            ),
+            "{input:?}"
+        );
+    }
 }
 
 #[test]
@@ -1596,4 +1604,122 @@ fn a_german_date_without_a_year_is_its_next_occurrence() {
         berlin((2097, 3, 1, 10, 0), "am 29. Februar"),
         "2104-02-29T00:00"
     );
+}
+
+// ===== German round 7: folds, counted nights, week modifiers =====
+
+/// Resolve German `input` at the RFC 9557 instant `now`, as
+/// `YYYY-MM-DDTHH:MM±HH:MM`.
+fn resolve_de_at(now: &str, input: &str) -> String {
+    let now: jiff::ZonedDateTime = now.parse().unwrap();
+    resolve(&JiffProvider::at(now), input, Language::German)
+        .strftime("%Y-%m-%dT%H:%M%:z")
+        .to_string()
+}
+
+/// A date that is today, with a time whose first pass through a repeated
+/// hour is over but whose second is ahead, is that second pass, not next
+/// year's; likewise the evening reading of `heute um …`.
+#[test]
+fn german_dates_and_heute_take_the_second_pass_of_a_fold() {
+    for (now, input, expected) in [
+        // Berlin falls back on 2026-10-25 from 03:00 CEST to 02:00 CET.
+        (
+            "2026-10-25T02:45+02:00[Europe/Berlin]",
+            "am 25. Oktober um 2:30",
+            "2026-10-25T02:30+01:00",
+        ),
+        (
+            "2026-10-25T02:45+02:00[Europe/Berlin]",
+            "25.10. 02:30",
+            "2026-10-25T02:30+01:00",
+        ),
+        // Santiago falls back at midnight of 2026-04-04/05 to 23:00.
+        (
+            "2026-04-04T23:45-03:00[America/Santiago]",
+            "am 4. April um 23:30",
+            "2026-04-04T23:30-04:00",
+        ),
+        (
+            "2026-04-04T23:45-03:00[America/Santiago]",
+            "heute um halb zwölf",
+            "2026-04-04T23:30-04:00",
+        ),
+        // Lord Howe falls back half an hour at 02:00 on 2026-04-05.
+        (
+            "2026-04-05T01:50+11:00[Australia/Lord_Howe]",
+            "am 5. April um 1:45",
+            "2026-04-05T01:45+10:30",
+        ),
+    ] {
+        assert_eq!(resolve_de_at(now, input), expected, "{input:?} at {now}");
+    }
+}
+
+/// `morgen` said before 04:00 counts from the day after the current night,
+/// for its night and its midnight too, and a week on from it.
+#[test]
+fn german_morgen_before_dawn_keeps_its_night_together() {
+    let sunday = |hour, minute| (2026, 12, 6, hour, minute);
+    for (now, input, expected) in [
+        (sunday(1, 30), "morgen Nacht um 11 Uhr", "2026-12-06T23:00"),
+        (sunday(1, 30), "morgen Nacht um 1 Uhr", "2026-12-07T01:00"),
+        (sunday(1, 30), "morgen Nacht um 12", "2026-12-07T00:00"),
+        (sunday(1, 30), "morgen um Mitternacht", "2026-12-07T00:00"),
+        (
+            sunday(1, 30),
+            "morgen in einer Woche um 8 Uhr",
+            "2026-12-13T08:00",
+        ),
+        (sunday(1, 30), "morgen in einer Woche", "2026-12-14T00:00"),
+        (sunday(10, 0), "morgen Nacht um 1 Uhr", "2026-12-08T01:00"),
+        (sunday(10, 0), "morgen um Mitternacht", "2026-12-08T00:00"),
+        (
+            sunday(10, 0),
+            "morgen in einer Woche um 8 Uhr",
+            "2026-12-14T08:00",
+        ),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn german_week_modifiers_and_days_before_today() {
+    // Sunday 2026-12-06 and Wednesday 2026-12-09, 10:00.
+    let sunday = (2026, 12, 6, 10, 0);
+    let wednesday = (2026, 12, 9, 10, 0);
+    for (now, input, expected) in [
+        (sunday, "Freitag letzte Woche", "2026-11-27T00:00"),
+        (wednesday, "letzte Woche Freitag", "2026-12-04T00:00"),
+        (wednesday, "Freitag voriger Woche", "2026-12-04T00:00"),
+        (wednesday, "übernächste Woche Freitag", "2026-12-25T00:00"),
+        (wednesday, "Freitag übernächster Woche", "2026-12-25T00:00"),
+        (sunday, "heute vor einer Woche", "2026-11-29T00:00"),
+        (sunday, "gestern vor einer Woche", "2026-11-28T00:00"),
+        (sunday, "heute vor 14 Tagen um 9 Uhr", "2026-11-22T09:00"),
+        (
+            sunday,
+            "Freitag, den 11.12.2026 um 14 Uhr",
+            "2026-12-11T14:00",
+        ),
+        (sunday, "in einem Vierteljahr", "2027-03-06T10:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+/// Near the end of jiff's range a date's next occurrence is out of range,
+/// not an invalid date.
+#[test]
+fn a_german_date_past_jiffs_last_year_is_out_of_range() {
+    let provider = JiffProvider::at(at_zone("Europe/Berlin", 9999, 12, 30, 21, 0));
+    for input in ["am 1. Januar", "29.02."] {
+        let expression = parse(input, Language::German).unwrap();
+        let error = provider.parse_expression(expression).unwrap_err();
+        assert!(
+            matches!(error, TempsError::DateCalculationError { .. }),
+            "{input:?}: {error:?}"
+        );
+    }
 }

@@ -232,6 +232,8 @@ const ERR_TOMORROW_START_OUT_OF_RANGE: &str =
 const ERR_TODAY_END_OUT_OF_RANGE: &str = "The last instant of today is outside the supported range";
 const ERR_DAY_MIDNIGHT_OUT_OF_RANGE: &str =
     "Midnight of the requested day is outside the supported range";
+const ERR_YEARLESS_OUT_OF_RANGE: &str =
+    "The next occurrence of the date is outside the supported range";
 const ERR_DAY_TIME_OUT_OF_RANGE: &str =
     "The time on the requested day is outside the supported range";
 
@@ -281,8 +283,11 @@ fn day_reference_date(now: &ZonedDateTime, day_ref: DayReference) -> Result<jiff
     let (days, description) = match day_ref {
         DayReference::Today => return Ok(today),
         DayReference::DaysFromToday(days) => (i64::from(days), "the requested day"),
-        // Before 04:00 the coming morning is today's.
-        DayReference::TomorrowAfterNight => (i64::from(now.hour() >= 4), "tomorrow"),
+        // Before 04:00 the day after the current night is today.
+        DayReference::AfterNight(days) => (
+            i64::from(days) - i64::from(now.hour() < 4),
+            "the requested day",
+        ),
         DayReference::Yesterday => (-1, "yesterday"),
         DayReference::Tomorrow => (1, "tomorrow"),
         DayReference::DayBeforeYesterday => (-2, "day before yesterday"),
@@ -309,11 +314,21 @@ fn day_reference_date(now: &ZonedDateTime, day_ref: DayReference) -> Result<jiff
         other => return Err(unsupported(&other)),
     };
 
+    // A count of days (`heute in 9999999 Tagen`) that leaves the range is the
+    // amount's doing, as for a relative amount.
+    let counted = matches!(
+        day_ref,
+        DayReference::DaysFromToday(_) | DayReference::AfterNight(_)
+    );
     let failed = |e: jiff::Error| {
-        TempsError::date_calculation_with_source(
-            format!("Failed to calculate {description}"),
-            e.to_string(),
-        )
+        if counted {
+            TempsError::arithmetic_overflow(ERR_AMOUNT_OUT_OF_RANGE)
+        } else {
+            TempsError::date_calculation_with_source(
+                format!("Failed to calculate {description}"),
+                e.to_string(),
+            )
+        }
     };
     // `try_days`: `DaysFromToday` may exceed what a `Span` holds.
     today
@@ -572,10 +587,15 @@ impl TimeParser for JiffProvider {
                 } else if let Some(later) = later_in_fold(&morning).filter(|later| *later >= now) {
                     Ok(later)
                 } else {
-                    today(temps_core::Time {
+                    let evening = today(temps_core::Time {
                         hour: am.hour + 12,
                         ..am
-                    })
+                    })?;
+                    // The evening's second pass through a repeated hour, if
+                    // that is still ahead; otherwise the evening, even passed.
+                    Ok(later_in_fold(&evening)
+                        .filter(|later| evening < now && *later >= now)
+                        .unwrap_or(evening))
                 }
             }
             TimeExpression::RelativeSum([first, second]) => {
@@ -731,11 +751,21 @@ impl TimeParser for JiffProvider {
                             )
                         })?;
                     if wall.is_some() && date == today && has_passed(&zoned, requested, &now) {
+                        // The second pass through a repeated hour may still be ahead.
+                        if let Some(later) = later_in_fold(&zoned).filter(|later| *later >= now) {
+                            return Ok(later);
+                        }
                         continue;
                     }
                     return Ok(zoned);
                 }
-                Err(invalid())
+                // A real date (29 February included) whose next occurrence is
+                // past jiff's last year is out of range, not invalid.
+                if temps_core::time_utils::is_valid_calendar_date(2000, month, day) {
+                    Err(TempsError::date_calculation(ERR_YEARLESS_OUT_OF_RANGE))
+                } else {
+                    Err(invalid())
+                }
             }
             other => Err(unsupported(&other)),
         }

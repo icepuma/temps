@@ -275,8 +275,8 @@ fn day_reference_date(now: NaiveDateTime, day_ref: DayReference) -> Result<Naive
     let days = match day_ref {
         DayReference::Today => 0,
         DayReference::DaysFromToday(days) => i64::from(days),
-        // Before 04:00 the coming morning is today's.
-        DayReference::TomorrowAfterNight => i64::from(now.hour() >= 4),
+        // Before 04:00 the day after the current night is today.
+        DayReference::AfterNight(days) => i64::from(days) - i64::from(now.hour() < 4),
         DayReference::Yesterday => -1,
         DayReference::Tomorrow => 1,
         DayReference::DayBeforeYesterday => -2,
@@ -643,10 +643,15 @@ impl TimeParser for ChronoProvider {
                 } else if let Some(later) = later_in_fold(morning).filter(|later| *later >= now) {
                     Ok(later)
                 } else {
-                    today(Time {
+                    let evening = today(Time {
                         hour: am.hour + 12,
                         ..am
-                    })
+                    })?;
+                    // The evening's second pass through a repeated hour, if
+                    // that is still ahead; otherwise the evening, even passed.
+                    Ok(later_in_fold(evening)
+                        .filter(|later| evening < now && *later >= now)
+                        .unwrap_or(evening))
                 }
             }
             TimeExpression::RelativeSum([first, second]) => {
@@ -711,15 +716,25 @@ impl TimeParser for ChronoProvider {
                     let requested = date.and_time(wall.unwrap_or(NaiveTime::MIN));
                     let resolved = resolve_local(requested)?;
                     if wall.is_some() && date == today && has_passed(resolved, requested, now) {
+                        // The second pass through a repeated hour may still be ahead.
+                        if let Some(later) = later_in_fold(resolved).filter(|later| *later >= now) {
+                            return Ok(later);
+                        }
                         continue;
                     }
                     return Ok(resolved);
                 }
-                Err(TempsError::invalid_date(
-                    u16::try_from(today.year()).unwrap_or(0),
-                    month,
-                    day,
-                ))
+                // A real date whose next occurrence chrono cannot name is out
+                // of range, not invalid.
+                if temps_core::time_utils::is_valid_calendar_date(2000, month, day) {
+                    Err(result_out_of_range())
+                } else {
+                    Err(TempsError::invalid_date(
+                        u16::try_from(today.year()).unwrap_or(0),
+                        month,
+                        day,
+                    ))
+                }
             }
             other => Err(unsupported(&other)),
         }

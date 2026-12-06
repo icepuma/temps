@@ -1829,4 +1829,47 @@ mod zone_pinned {
         let expression = parse("heute in 2000000000 Tagen", Language::German).unwrap();
         assert!(sunday.parse_expression(expression).is_err());
     }
+
+    /// German round 7, as in the jiff backend: a date today takes the second
+    /// pass of a fold, `morgen` before dawn keeps its night together, and the
+    /// week modifiers.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_round_seven_resolves_like_jiff() {
+        // 2026-10-25 falls back at 03:00 CEST. 02:45 CEST (first pass) is 00:45 UTC;
+        // the second 02:30 (CET) is 01:30 UTC.
+        let fold = ChronoProvider::at(instant_at_utc(2026, 10, 25, 0, 45));
+        for input in ["am 25. Oktober um 2:30", "25.10. 02:30"] {
+            let resolved = resolve(&fold, input, Language::German);
+            assert_eq!(resolved, instant_at_utc(2026, 10, 25, 1, 30), "{input:?}");
+        }
+
+        // Sunday 2026-12-06, 01:30 CET (00:30 UTC).
+        let night = ChronoProvider::at(instant_at_utc(2026, 12, 6, 0, 30));
+        for (input, expected) in [
+            ("morgen Nacht um 1 Uhr", civil(2026, 12, 7, 1, 0)),
+            ("morgen um Mitternacht", civil(2026, 12, 7, 0, 0)),
+            ("morgen in einer Woche um 8 Uhr", civil(2026, 12, 13, 8, 0)),
+        ] {
+            let resolved = resolve(&night, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?} at 01:30");
+        }
+
+        // Wednesday 2026-12-09, 10:00 CET.
+        let wednesday = ChronoProvider::at(instant_at_utc(2026, 12, 9, 9, 0));
+        for (input, expected) in [
+            ("letzte Woche Freitag", civil(2026, 12, 4, 0, 0)),
+            ("übernächste Woche Freitag", civil(2026, 12, 25, 0, 0)),
+            ("heute vor einer Woche", civil(2026, 12, 2, 0, 0)),
+        ] {
+            let resolved = resolve(&wednesday, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?}");
+        }
+        // A count of days past chrono's range is an overflow.
+        let expression = parse("heute in 2147483647 Tagen", Language::German).unwrap();
+        assert!(matches!(
+            wednesday.parse_expression(expression),
+            Err(TempsError::ArithmeticOverflow { .. })
+        ));
+    }
 }
