@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - 📅 Weekdays (`monday`, `next friday`, `last wed`)
 - 🕐 Time parsing (`3:30 pm`, `14:45`, `9:00 am`)
 - 📅 Combined expressions (`tomorrow at 3:30 pm`, `next monday at 9:00`)
-- 📆 Date formats (`15/03/2024`, `31-12-2025`; German `15.03.2024`)
+- 📆 Date formats (`15/03/2024`, `31-12-2025`; German `15.03.2024`, `15. März 2024`)
 - 🕐 ISO 8601 dates (`2024-12-25T15:30:00Z`)
 - 🔧 Works with `chrono` and `jiff`
 
@@ -92,7 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 **Relative times**:
 - English: `in 5 minutes`, `2 hours ago`
-- German: `in 5 Minuten`, `vor 2 Stunden`, `in einer halben Stunde`, `vor anderthalb Tagen` (1 day, then 12 hours), `in 1,5 Stunden`, `in einer Viertelstunde`, `in 3 Stunden und 20 Minuten`
+- German: `in 5 Minuten`, `vor 2 Stunden`, `in einer halben Stunde`, `vor anderthalb Tagen` (1 day, then 12 hours), `in 1,5 Stunden`, `in einer Viertelstunde`, `in 3 Stunden und 20 Minuten`, `in vierzehn Tagen`, `in 5 Min.`, `in 2 h`
 
 **Day references**:
 - English: `today`, `yesterday`, `tomorrow`
@@ -102,19 +102,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - English: `monday`/`mon`, `tuesday`/`tue`, etc.
 - Modifiers: `next monday`, `last friday`
 - German: `Montag`/`mo`, `Dienstag`/`di`, etc.
-- Modifiers: `nächsten Montag`, `letzten Freitag`
+- Modifiers: `nächsten Montag` (the next Monday after today), `letzten Freitag`
 
 **Time formats**:
 - English: `3:30 pm`, `10:15 am`, `14:30`
-- German: `14:30`, `9:45 Uhr`, `14.30 Uhr`, `um 15 Uhr`, `um 8 Uhr abends`, `mittags`, `um Mitternacht`, `halb vier` (3:30 or 15:30, whichever comes next), `Viertel nach drei`, `viertel acht` (7:15 or 19:15), `dreiviertel vier` (3:45 or 15:45)
+- German: `14:30`, `9:45 Uhr`, `14.30 Uhr`, `um 15 Uhr`, `14 Uhr 30`, `um 8 Uhr abends`, `um 7 Uhr früh`, `acht Uhr`, `zehn nach acht`, `fünf vor halb acht`, `mittags`, `um Mitternacht`, `halb vier` (3:30 or 15:30, whichever comes next), `Viertel nach drei`, `viertel acht` (7:15 or 19:15), `dreiviertel vier` (3:45 or 15:45)
 
 **Combined day and time**:
 - English: `tomorrow at 3:30 pm`, `next monday at 9:00 am`
-- German: `morgen um 14:30`, `nächsten Montag um 21:00 Uhr`, `morgen um halb vier` (15:30), `heute Abend`, `heute Abend um 8 Uhr` (20:00), `morgen früh`, `Freitagabend`, `heute um Mitternacht` (the midnight that ends today)
+- German: `morgen um 14:30`, `nächsten Montag um 21:00 Uhr`, `morgen um halb vier` (15:30), `heute Abend`, `heute Abend um 8 Uhr` (20:00), `morgen 15 Uhr`, `Mo 15:30`, `morgen mittags`, `morgen früh`, `Freitagabend`, `heute um Mitternacht` (the midnight that ends today)
 
 **Date formats**:
 - English: `15/03/2024`, `31-12-2025` (DD/MM/YYYY or DD-MM-YYYY)
-- German: `15.03.2024` (DD.MM.YYYY)
+- German: `15.03.2024` (DD.MM.YYYY), `am 15. März 2024`, `15.03.2024 um 14 Uhr`
 
 **Special keywords**:
 - English: `now`

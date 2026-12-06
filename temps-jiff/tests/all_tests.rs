@@ -1421,3 +1421,38 @@ fn a_relative_sum_overflows_like_a_single_amount() {
         "{error:?}"
     );
 }
+
+#[test]
+fn german_heute_and_spoken_times_resolve_to_the_next_reading() {
+    let sunday = |hour| (2026, 12, 6, hour, 0);
+    for (now, input, expected) in [
+        // `heute um halb acht` at 10:00 is this evening, not this morning.
+        (sunday(10), "heute um halb acht", "2026-12-06T19:30"),
+        (sunday(6), "heute um halb acht", "2026-12-06T07:30"),
+        (sunday(10), "acht Uhr", "2026-12-06T20:00"),
+        (sunday(10), "zehn nach acht", "2026-12-06T20:10"),
+        (sunday(10), "fünf vor halb elf", "2026-12-06T10:25"),
+        (sunday(10), "morgen um zwei Uhr", "2026-12-07T14:00"),
+        (sunday(10), "morgen 15 Uhr", "2026-12-07T15:00"),
+        (sunday(10), "morgen mittags", "2026-12-07T12:00"),
+        (sunday(10), "um 7 Uhr früh", "2026-12-07T07:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+/// A German date with a time has no zone, so it resolves in the pinned zone.
+#[test]
+fn a_german_date_with_a_time_resolves_in_the_pinned_zone() {
+    let now = (2026, 12, 6, 10, 0);
+    for (input, expected) in [
+        ("am 15.03.2024 um 14:30", "2024-03-15T14:30"),
+        ("15. März 2024 um 9 Uhr", "2024-03-15T09:00"),
+        ("am 15. Juli 2024", "2024-07-15T00:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?}");
+    }
+    let provider = JiffProvider::at(at_zone("Europe/Berlin", 2026, 12, 6, 10, 0));
+    let resolved = resolve(&provider, "am 15. Juli 2024 um 12 Uhr", Language::German);
+    assert_eq!(resolved.offset().seconds(), 2 * 3600, "CEST in July");
+}
