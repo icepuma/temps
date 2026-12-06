@@ -16,4 +16,4 @@ publish = false
 # chrono or jiff types directly, tell users to add that crate in the README first, then add it
 # here with the same requirement.
 [dependencies]
-temps = { path = "../temps", features = ["chrono", "jiff"] }
+temps = { path = "../temps", features = ["chrono", "jiff", "time"] }

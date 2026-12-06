@@ -4,16 +4,17 @@ This document provides guidelines for Claude when working on the temps codebase.
 
 ## Project Structure
 
-This is a Rust workspace project (edition 2024, resolver 3, MSRV 1.88) with five published
+This is a Rust workspace project (edition 2024, resolver 3, MSRV 1.88) with six published
 crates and one unpublished check crate:
 - `temps-core` - Lexer, grammar and language-independent types. Depends only on `chumsky` (parsing), `ariadne` (diagnostics) and `thiserror`
-- `temps-chrono` - Chrono integration for time operations
+- `temps-chrono` - Chrono integration for time operations. chrono is unmaintained (RUSTSEC-2026-0543); the backend stays for existing users and its docs say so
 - `temps-jiff` - Jiff integration for time operations
+- `temps-time` - `time` crate integration. Fixed UTC offsets only (no tz database); `temps/tests/time_agrees_with_jiff.rs` checks it against jiff in a fixed offset
 - `temps-testhelpers` - Shared chrono test helpers, used only as a dev-dependency (published, so temps-chrono's tarball tests build)
 - `temps` - Main crate that re-exports functionality from the sub-crates
 - `readme-check/` (package `temps-readme-check`, `publish = false`; `release = false` and `publish = false` in
   `release-plz.toml`) - compiles and runs the root `README.md`'s Rust blocks as doctests under
-  `just doc-test`. Its only dependency is `temps` with both features, which is what a user
+  `just doc-test`. Its only dependency is `temps` with every backend feature, which is what a user
   following the README has, so a snippet that imports anything else (such as `temps_core`) fails.
   Do not give it more dependencies unless the README tells users to add them too, and do not
   `include_str!` the README from a published crate: the README is outside every crate's package,
@@ -143,7 +144,7 @@ The `just check` command performs the following in order:
 3. `just test` - Runs `cargo nextest run --workspace --all-features` for all tests
 4. `just doc-test` - Runs `cargo test --doc --workspace --all-features` (nextest does not run doctests), including the README blocks through `temps-readme-check`
 5. `just doc` - Runs `cargo doc --no-deps --workspace --all-features` with `RUSTDOCFLAGS="-D warnings"`, so broken intra-doc links and stray HTML in doc comments (`<Tag>`) fail it
-6. `just examples` - Runs both chrono and jiff examples to ensure they compile and execute
+6. `just examples` - Runs the chrono, jiff and time examples to ensure they compile and execute
 
 Available Just commands:
 - `just` or `just check` - Run complete check (format, lint, test, doc-test, doc, examples)
@@ -155,6 +156,7 @@ Available Just commands:
 - `just examples` - Run all examples
 - `just example-chrono` - Run chrono example only
 - `just example-jiff` - Run jiff example only
+- `just example-time` - Run time example only
 
 **Always use these Just commands instead of running cargo commands directly.**
 
@@ -162,7 +164,7 @@ Available Just commands:
 
 - This is a library project - avoid creating unnecessary binaries or examples
 - All crates share workspace-level package metadata (`temps-readme-check` keeps its own
-  `version = "0.0.0"`); the two examples live in `temps/examples/` and are wired up as `[[example]]`
+  `version = "0.0.0"`); the three examples live in `temps/examples/` and are wired up as `[[example]]`
   targets of the `temps` crate
 - Always verify changes work by running `just check`
 - Never commit code without running `just check` first

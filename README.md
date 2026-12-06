@@ -7,21 +7,21 @@
 `temps` or `[tã]` is a library for working with time and dates in Rust. Parse human-readable time expressions.
 
 ```rust
-use temps::chrono::{parse_to_datetime, Language};
+use temps::jiff::{parse_to_zoned, Language};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // English
-    let dt = parse_to_datetime("in 3 hours", Language::English)?;
-    let dt = parse_to_datetime("5 minutes ago", Language::English)?;
-    let dt = parse_to_datetime("tomorrow", Language::English)?;
-    let dt = parse_to_datetime("next monday", Language::English)?;
-    let dt = parse_to_datetime("2024-12-25T15:30:00Z", Language::English)?;
+    let dt = parse_to_zoned("in 3 hours", Language::English)?;
+    let dt = parse_to_zoned("5 minutes ago", Language::English)?;
+    let dt = parse_to_zoned("tomorrow", Language::English)?;
+    let dt = parse_to_zoned("next monday", Language::English)?;
+    let dt = parse_to_zoned("2024-12-25T15:30:00Z", Language::English)?;
 
     // German
-    let dt = parse_to_datetime("in 3 Stunden", Language::German)?;
-    let dt = parse_to_datetime("vor 5 Minuten", Language::German)?;
-    let dt = parse_to_datetime("morgen", Language::German)?;
-    let dt = parse_to_datetime("nächsten Montag", Language::German)?;
+    let dt = parse_to_zoned("in 3 Stunden", Language::German)?;
+    let dt = parse_to_zoned("vor 5 Minuten", Language::German)?;
+    let dt = parse_to_zoned("morgen", Language::German)?;
+    let dt = parse_to_zoned("nächsten Montag", Language::German)?;
     Ok(())
 }
 ```
@@ -36,54 +36,74 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - 📅 Combined expressions (`tomorrow at 3:30 pm`, `next monday at 9:00`)
 - 📆 Date formats (`15/03/2024`, `31-12-2025`; German `15.03.2024`, `15. März 2024`)
 - 🕐 ISO 8601 dates (`2024-12-25T15:30:00Z`)
-- 🔧 Works with `chrono` and `jiff`
+- 🔧 Works with `jiff`, `time` and `chrono`
 
 ## Installation
 
 ```toml
 [dependencies]
-# With chrono
-temps = { version = "6", features = ["chrono"] }
-
-# With jiff
+# With jiff (full time zone support)
 temps = { version = "6", features = ["jiff"] }
+
+# With time (fixed UTC offsets)
+temps = { version = "6", features = ["time"] }
+
+# With chrono (unmaintained, see below)
+temps = { version = "6", features = ["chrono"] }
 ```
+
+| Feature  | Module          | Result type               | Convenience function       |
+|----------|-----------------|---------------------------|----------------------------|
+| `jiff`   | `temps::jiff`   | `jiff::ZonedDateTime`     | `parse_to_zoned`           |
+| `time`   | `temps::time`   | `time::OffsetDateTime`    | `parse_to_offset_datetime` |
+| `chrono` | `temps::chrono` | `chrono::DateTime<Local>` | `parse_to_datetime`        |
+
+All three accept the same expressions and report the same errors.
+
+- **`time`** has no time zone database: results keep the clock's current UTC offset, so a
+  daylight-saving change between now and the result is not applied. When the local offset
+  cannot be determined (on Unix, whenever the program may be multi-threaded), it falls back
+  to UTC; pin the clock with `TimeProvider::at` to choose the offset yourself.
+- **`chrono` is unmaintained.** RustSec advisory
+  [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) (November 2026)
+  covers every chrono release, so `cargo audit` and `cargo deny` flag it. The backend stays
+  for existing users; prefer `jiff` or `time` in new code.
 
 ## Usage
 
 ### Basic
 
 ```rust
-use temps::chrono::{parse_to_datetime, Language};
+use temps::jiff::{parse_to_zoned, Language};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Relative times
-    let meeting = parse_to_datetime("in 2 hours", Language::English)?;
-    let deadline = parse_to_datetime("in 3 days", Language::English)?;
-    let reminder = parse_to_datetime("in 30 Minuten", Language::German)?;
+    let meeting = parse_to_zoned("in 2 hours", Language::English)?;
+    let deadline = parse_to_zoned("in 3 days", Language::English)?;
+    let reminder = parse_to_zoned("in 30 Minuten", Language::German)?;
 
     // Day references
-    let today = parse_to_datetime("today", Language::English)?;
-    let tomorrow = parse_to_datetime("morgen", Language::German)?;
+    let today = parse_to_zoned("today", Language::English)?;
+    let tomorrow = parse_to_zoned("morgen", Language::German)?;
 
     // Weekdays
-    let next_meeting = parse_to_datetime("next tuesday", Language::English)?;
-    let last_friday = parse_to_datetime("last friday", Language::English)?;
+    let next_meeting = parse_to_zoned("next tuesday", Language::English)?;
+    let last_friday = parse_to_zoned("last friday", Language::English)?;
 
     // Times
-    let afternoon = parse_to_datetime("3:30 pm", Language::English)?;
-    let morning = parse_to_datetime("09:00", Language::German)?;
+    let afternoon = parse_to_zoned("3:30 pm", Language::English)?;
+    let morning = parse_to_zoned("09:00", Language::German)?;
 
     // Combined day and time
-    let appointment = parse_to_datetime("tomorrow at 2:00 pm", Language::English)?;
-    let termin = parse_to_datetime("Montag um 15:30", Language::German)?;
+    let appointment = parse_to_zoned("tomorrow at 2:00 pm", Language::English)?;
+    let termin = parse_to_zoned("Montag um 15:30", Language::German)?;
 
     // Date formats
-    let birthday = parse_to_datetime("15/03/2024", Language::English)?;
-    let holiday = parse_to_datetime("24.12.2024", Language::German)?;
+    let birthday = parse_to_zoned("15/03/2024", Language::English)?;
+    let holiday = parse_to_zoned("24.12.2024", Language::German)?;
 
     // Absolute times
-    let christmas = parse_to_datetime("2024-12-25T00:00:00Z", Language::English)?;
+    let christmas = parse_to_zoned("2024-12-25T00:00:00Z", Language::English)?;
     Ok(())
 }
 ```
@@ -127,9 +147,9 @@ Time units: seconds, minutes, hours, days, weeks, months, years
 ### Advanced
 
 ```rust
-// Direct parser access: every item of the parser is re-exported by `temps::chrono`
-// (and `temps::jiff`), so no extra dependency is needed.
-use temps::chrono::{parse, Language, TimeExpression};
+// Direct parser access: every item of the parser is re-exported by `temps::jiff`
+// (and `temps::time`, `temps::chrono`), so no extra dependency is needed.
+use temps::jiff::{parse, Language, TimeExpression};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let expr = parse("in 3 hours", Language::English)?;

@@ -17,6 +17,9 @@ name = "temps-chrono"
 name = "temps-jiff"
 
 [[package]]
+name = "temps-time"
+
+[[package]]
 name = "temps"
 
 # Unpublished (`publish = false`): it only hosts the README doctests. `release = false` keeps

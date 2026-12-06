@@ -31,8 +31,13 @@ example-jiff:
     @printf '\nRunning jiff example...\n'
     cargo run -p temps --example jiff_example --features jiff
 
+# Run time example
+example-time:
+    @printf '\nRunning time example...\n'
+    cargo run -p temps --example time_example --features time
+
 # Run all examples
-examples: example-chrono example-jiff
+examples: example-chrono example-jiff example-time
 
 # Run complete check (format, lint, test, doc-test, doc, examples)
 check: format lint test doc-test doc examples
