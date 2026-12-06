@@ -104,7 +104,10 @@ which commits first and strands the remaining tokens against `end()`.
 
 `Token::Space` is a real token, not something skipped implicitly: `5 minutes` parses and
 `5minutes` does not. Use `space()` where a gap is required, `opt_space()` where it is optional,
-and remember that a space inside a `phrase_ci` pattern requires one in the input.
+and remember that a space inside a `phrase_ci` pattern requires one in the input. The one deliberate
+exception is German `amount_and_unit`, where digits may touch an abbreviated unit (`in 5min`,
+`vor 2h`, `in 1,5h`) as German writes them; full nouns still need the space (`in 5Minuten` is
+rejected with a hint), and English is unchanged.
 
 ## Testing Guidelines
 

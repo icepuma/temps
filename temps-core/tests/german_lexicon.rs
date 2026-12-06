@@ -313,16 +313,12 @@ fn german_forms_mean_what_their_english_counterparts_mean() {
         ("zu Mittag", "noon"),
         ("Mitternacht", "midnight"),
         ("um Mitternacht", "midnight"),
-        ("morgen Mittag", "tomorrow at noon"),
         // Parts of the day are tails of the day rule, for any day.
         ("heute Morgen", "this morning"),
         ("heute früh", "this morning"),
         ("heute Mittag", "today at noon"),
         ("heute Nachmittag", "this afternoon"),
         ("heute Abend", "this evening"),
-        ("morgen früh", "tomorrow morning"),
-        ("morgen frueh", "tomorrow morning"),
-        ("morgen Abend", "tomorrow evening"),
         ("Freitag Abend", "friday evening"),
         // Written as one word, the standard spelling.
         ("Freitagabend", "friday evening"),
@@ -346,6 +342,27 @@ fn german_forms_mean_what_their_english_counterparts_mean() {
     ] {
         assert_eq!(parse_de(german), en(english), "{german:?} vs {english:?}");
     }
+    // `morgen` with a time from 04:00 is the morning after the coming night,
+    // which said before 04:00 is today: `TomorrowAfterNight`.
+    for (german, english) in [
+        ("morgen Mittag", "tomorrow at noon"),
+        ("morgen früh", "tomorrow morning"),
+        ("morgen frueh", "tomorrow morning"),
+        ("morgen Abend", "tomorrow evening"),
+    ] {
+        let TimeExpression::DayTime(DayTime {
+            day: DayReference::Tomorrow,
+            time,
+        }) = en(english)
+        else {
+            panic!("{english:?} is tomorrow at a time");
+        };
+        let expected = TimeExpression::DayTime(DayTime {
+            day: DayReference::TomorrowAfterNight,
+            time,
+        });
+        assert_eq!(parse_de(german), expected, "{german:?} vs {english:?}");
+    }
 }
 
 /// English has no 24-hour whole-hour form; `15 Uhr` is the German way of
@@ -362,7 +379,7 @@ fn a_whole_hour_takes_uhr() {
         (
             "morgen um 15 Uhr",
             TimeExpression::DayTime(DayTime {
-                day: DayReference::Tomorrow,
+                day: DayReference::TomorrowAfterNight,
                 time: at(15, 0),
             }),
         ),
@@ -396,10 +413,11 @@ fn malformed_clock_and_day_part_forms_are_rejected() {
         "Viertel vor 13",
         "um halb 0",
         "morgen um Viertel nach 15",
-        // A bare number is not a time, after `um` or not.
+        // A bare number is not a time without `um`, and an hour is 0-23.
         "15",
-        "um 15",
-        "morgen um 15",
+        "morgen 15",
+        "um 24",
+        "um 25",
         // Fractions take no `Uhr`, and the clock word is `eins`, not `ein`.
         "halb vier Uhr",
         "halb ein",
@@ -825,7 +843,10 @@ fn a_dotted_clock_time_takes_uhr() {
         ("0.00 Uhr", TimeExpression::Time(at(0, 0))),
         ("23.59 Uhr", TimeExpression::Time(at(23, 59))),
         ("um 14.30 Uhr", TimeExpression::Time(at(14, 30))),
-        ("morgen um 8.15 Uhr", on(DayReference::Tomorrow, at(8, 15))),
+        (
+            "morgen um 8.15 Uhr",
+            on(DayReference::TomorrowAfterNight, at(8, 15)),
+        ),
         ("heute um 18.00 Uhr", on(DayReference::Today, at(18, 0))),
         // Dates share the leading `<digits>.<digits>` and still parse.
         (
@@ -887,7 +908,7 @@ fn on(day: DayReference, time: Time) -> TimeExpression {
 /// noon, 1-6 p.m.).
 #[test]
 fn a_twelve_hour_time_is_read_by_what_surrounds_it() {
-    use DayReference::Tomorrow;
+    use DayReference::{Tomorrow, TomorrowAfterNight};
     let monday = DayReference::Weekday {
         day: temps_core::Weekday::Monday,
         modifier: None,
@@ -910,11 +931,11 @@ fn a_twelve_hour_time_is_read_by_what_surrounds_it() {
             TimeExpression::TwelveHourTime(at(3, 15)),
         ),
         // After a day: the daytime reading.
-        ("morgen um halb vier", on(Tomorrow, at(15, 30))),
-        ("morgen um halb acht", on(Tomorrow, at(7, 30))),
-        ("morgen um halb eins", on(Tomorrow, at(12, 30))),
-        ("morgen um halb sieben", on(Tomorrow, at(18, 30))),
-        ("morgen um halb zwölf", on(Tomorrow, at(11, 30))),
+        ("morgen um halb vier", on(TomorrowAfterNight, at(15, 30))),
+        ("morgen um halb acht", on(TomorrowAfterNight, at(7, 30))),
+        ("morgen um halb eins", on(TomorrowAfterNight, at(12, 30))),
+        ("morgen um halb sieben", on(TomorrowAfterNight, at(18, 30))),
+        ("morgen um halb zwölf", on(TomorrowAfterNight, at(11, 30))),
         ("Montag um Viertel nach acht", on(monday, at(8, 15))),
         // After `heute`, the reading still ahead today, else the evening one.
         (
@@ -932,15 +953,18 @@ fn a_twelve_hour_time_is_read_by_what_surrounds_it() {
 
 #[test]
 fn a_part_of_the_day_takes_a_clock_time_and_reads_it() {
-    use DayReference::{DayAfterTomorrow, Today, Tomorrow, Yesterday};
+    use DayReference::{DayAfterTomorrow, Today, TomorrowAfterNight, Yesterday};
     let weekday = |day, modifier| DayReference::Weekday { day, modifier };
     use temps_core::Weekday::{Friday, Monday, Saturday};
     use temps_core::WeekdayModifier::Next;
     for (input, expected) in [
         // The part of the day takes `um` as its own tail.
         ("heute Abend um 20 Uhr", on(Today, at(20, 0))),
-        ("morgen früh um 7 Uhr", on(Tomorrow, at(7, 0))),
-        ("morgen früh um halb acht", on(Tomorrow, at(7, 30))),
+        ("morgen früh um 7 Uhr", on(TomorrowAfterNight, at(7, 0))),
+        (
+            "morgen früh um halb acht",
+            on(TomorrowAfterNight, at(7, 30)),
+        ),
         (
             "Freitag Abend um 20 Uhr",
             on(weekday(Friday, None), at(20, 0)),
@@ -983,7 +1007,7 @@ fn a_part_of_the_day_takes_a_clock_time_and_reads_it() {
         ),
         // `Vormittag`, standalone and as a compound.
         ("heute Vormittag", on(Today, at(10, 0))),
-        ("morgen Vormittag", on(Tomorrow, at(10, 0))),
+        ("morgen Vormittag", on(TomorrowAfterNight, at(10, 0))),
         ("Montagvormittag", on(weekday(Monday, None), at(10, 0))),
         // `Nacht` alone is 22:00 of the day named.
         ("heute Nacht", on(Today, at(22, 0))),
@@ -996,7 +1020,7 @@ fn a_part_of_the_day_takes_a_clock_time_and_reads_it() {
 
 #[test]
 fn an_adverb_after_the_clock_time_reads_it() {
-    use DayReference::Tomorrow;
+    use DayReference::{Tomorrow, TomorrowAfterNight};
     for (input, expected) in [
         ("um 8 Uhr abends", TimeExpression::Time(at(20, 0))),
         ("8 Uhr abends", TimeExpression::Time(at(20, 0))),
@@ -1006,10 +1030,10 @@ fn an_adverb_after_the_clock_time_reads_it() {
         ("um 2 Uhr nachts", TimeExpression::Time(at(2, 0))),
         ("um 10 Uhr vormittags", TimeExpression::Time(at(10, 0))),
         ("um 12 Uhr mittags", TimeExpression::Time(at(12, 0))),
-        ("morgen um 8 Uhr abends", on(Tomorrow, at(20, 0))),
+        ("morgen um 8 Uhr abends", on(TomorrowAfterNight, at(20, 0))),
         // The adverb picks the reading; only the noun `Nacht` moves the date.
         ("morgen um 2 Uhr nachts", on(Tomorrow, at(2, 0))),
-        ("morgen um 4 Uhr nachts", on(Tomorrow, at(4, 0))),
+        ("morgen um 4 Uhr nachts", on(TomorrowAfterNight, at(4, 0))),
         ("morgen um 0 Uhr nachts", on(Tomorrow, at(0, 0))),
         ("heute um 2 Uhr nachts", TimeExpression::Time(at(2, 0))),
     ] {
@@ -1157,7 +1181,7 @@ fn heute_keeps_a_twelve_hour_time_on_today() {
     // Other days keep the daytime reading; digits stay on the 24-hour clock.
     assert_eq!(
         parse_de("morgen um halb acht"),
-        on(DayReference::Tomorrow, at(7, 30))
+        on(DayReference::TomorrowAfterNight, at(7, 30))
     );
     assert_eq!(
         parse_de("heute um 8 Uhr"),
@@ -1192,11 +1216,17 @@ fn spoken_minutes_and_clock_words_are_twelve_hour_times() {
             on(DayReference::Today, at(20, 0)),
         ),
         // After a day other than `heute`, the daytime reading.
-        ("morgen um acht Uhr", on(DayReference::Tomorrow, at(8, 0))),
-        ("morgen um zwei Uhr", on(DayReference::Tomorrow, at(14, 0))),
+        (
+            "morgen um acht Uhr",
+            on(DayReference::TomorrowAfterNight, at(8, 0)),
+        ),
+        (
+            "morgen um zwei Uhr",
+            on(DayReference::TomorrowAfterNight, at(14, 0)),
+        ),
         (
             "morgen um zehn nach acht",
-            on(DayReference::Tomorrow, at(8, 10)),
+            on(DayReference::TomorrowAfterNight, at(8, 10)),
         ),
         // `14 Uhr 30` is a 24-hour time.
         ("14 Uhr 30", TimeExpression::Time(at(14, 30))),
@@ -1206,7 +1236,7 @@ fn spoken_minutes_and_clock_words_are_twelve_hour_times() {
     }
     for (input, reason) in [
         ("um eins Uhr", "`ein Uhr`"),
-        ("zwanzig Uhr", "in digits"),
+        ("um zwanzig", "write `zwanzig Uhr`"),
         ("zwanzig vor halb acht", "1-10 minutes"),
         ("14 vor halb 8", "1-10 minutes"),
         ("11 nach halb 8", "1-10 minutes"),
@@ -1215,13 +1245,19 @@ fn spoken_minutes_and_clock_words_are_twelve_hour_times() {
         ("25 nach 8", "say `5 vor halb 9`"),
         ("29 nach 12", "say `1 vor halb 1`"),
         ("30 nach 8", "1-20 minutes"),
-        ("drei nach acht", "`fünf`, `zehn`, `zwanzig` or digits"),
+        ("eins nach acht", "2-20 minutes in words"),
+        ("dreißig nach acht", "1-20 minutes"),
+        ("fünfundzwanzig nach acht", "say `5 vor halb 9`"),
+        ("einundzwanzig nach acht", "say `9 vor halb 9`"),
+        ("elf vor halb neun", "1-10 minutes"),
+        ("um ein", "write `um eins`"),
+        ("acht", "write `um acht` or `acht Uhr`"),
         ("halb Eins", "write `eins`"),
         ("14 Uhr 60", "invalid time"),
     ] {
         rejects_with(input, reason);
     }
-    for input in ["acht", "um acht", "zehn nach", "kurz nach acht"] {
+    for input in ["8", "zehn nach", "kurz nach acht", "um acht nach"] {
         assert!(
             parse(input, Language::German).is_err(),
             "{input:?} must not parse"
@@ -1236,11 +1272,17 @@ fn a_day_takes_a_time_with_uhr_or_a_colon_without_um() {
         modifier: None,
     };
     for (input, expected) in [
-        ("morgen 15 Uhr", on(DayReference::Tomorrow, at(15, 0))),
+        (
+            "morgen 15 Uhr",
+            on(DayReference::TomorrowAfterNight, at(15, 0)),
+        ),
         ("Mo 15:30", on(monday, at(15, 30))),
         ("Montag 14:30", on(monday, at(14, 30))),
         ("Mo. 15:30", on(monday, at(15, 30))),
-        ("morgen acht Uhr", on(DayReference::Tomorrow, at(8, 0))),
+        (
+            "morgen acht Uhr",
+            on(DayReference::TomorrowAfterNight, at(8, 0)),
+        ),
     ] {
         assert_eq!(parse_de(input), expected, "{input:?}");
     }
@@ -1255,13 +1297,16 @@ fn mittags_after_a_day_and_frueh_after_a_time() {
         modifier: None,
     };
     for (input, expected) in [
-        ("morgen mittags", on(DayReference::Tomorrow, at(12, 0))),
+        (
+            "morgen mittags",
+            on(DayReference::TomorrowAfterNight, at(12, 0)),
+        ),
         ("heute mittags", on(DayReference::Today, at(12, 0))),
         ("Montag mittags", on(monday, at(12, 0))),
         ("um 7 Uhr früh", TimeExpression::Time(at(7, 0))),
         (
             "morgen um 7 Uhr frueh",
-            on(DayReference::Tomorrow, at(7, 0)),
+            on(DayReference::TomorrowAfterNight, at(7, 0)),
         ),
     ] {
         assert_eq!(parse_de(input), expected, "{input:?}");
@@ -1283,6 +1328,14 @@ fn abbreviations_take_their_dot_and_h_means_hours() {
         ("in anderthalb Std", relative(90, Minute, Future)),
         ("in anderthalb Std.", relative(90, Minute, Future)),
         ("in zweieinhalb Min.", relative(150, Second, Future)),
+        // An abbreviation may follow the digits directly.
+        ("in 2h", relative(2, Hour, Future)),
+        ("in 5min", relative(5, Minute, Future)),
+        ("in 5Min.", relative(5, Minute, Future)),
+        ("in 2Std.", relative(2, Hour, Future)),
+        ("in 30sek", relative(30, Second, Future)),
+        ("vor 2h", relative(2, Hour, Direction::Past)),
+        ("in 1,5h", relative(90, Minute, Future)),
     ] {
         assert_eq!(parse_de(input), expected, "{input:?}");
     }
@@ -1291,7 +1344,15 @@ fn abbreviations_take_their_dot_and_h_means_hours() {
         modifier: None,
     };
     assert_eq!(parse_de("Mo. um 15 Uhr"), on(monday, at(15, 0)));
-    for input in ["in 2h", "in 2 h.", "in 5 Min..", "in 5 Min ."] {
+    rejects_with("in 5Minuten", "put a space before `Minuten`");
+    for input in [
+        "in 2 h.",
+        "in 5 Min..",
+        "in 5 Min .",
+        "in fünfmin",
+        "in 5MINUTEN",
+        "in 5 MINUTEN",
+    ] {
         assert!(
             parse(input, Language::German).is_err(),
             "{input:?} must not parse"
@@ -1376,12 +1437,13 @@ fn dates_take_am_month_names_and_a_time() {
         rejects_with(input, reason);
     }
     for input in [
-        "15.03.",
-        "15.03.24",
-        "15. März",
+        "15.03",
+        "15.03.202",
         "März 2024",
         "15 März 2024",
-        "am 15.03.2024 15 Uhr",
+        "15. Mai. 2024",
+        "15. Jan 2024",
+        "am 15.03.2024 15",
     ] {
         assert!(
             parse(input, Language::German).is_err(),
@@ -1455,8 +1517,344 @@ fn a_sentence_initial_number_word_may_be_capitalised() {
 /// The errors after `am` name what was expected, not chumsky's placeholder.
 #[test]
 fn errors_after_am_name_every_expected_form() {
-    for input in ["am Wochenende", "am ersten März"] {
+    for input in ["am Wochenende", "am erste März", "am 1. Märzen"] {
         let message = parse(input, Language::German).unwrap_err().to_string();
         assert!(!message.contains("something else"), "{input:?}: {message}");
+    }
+}
+
+// ===== Round 6: bare hours, dates, weekdays, amounts, messages =====
+
+fn weekday(
+    day: temps_core::Weekday,
+    modifier: Option<temps_core::WeekdayModifier>,
+) -> DayReference {
+    DayReference::Weekday { day, modifier }
+}
+
+/// After `um` an hour may stand alone: 1-12 on the 12-hour clock, digits 0
+/// and 13-23 on the 24-hour one. Without `um` it is no time.
+#[test]
+fn um_takes_a_bare_hour() {
+    use DayReference::{Today, TomorrowAfterNight};
+    use temps_core::Weekday::Friday;
+    let twelve = |hour, minute| TimeExpression::TwelveHourTime(at(hour, minute));
+    for (input, expected) in [
+        ("um acht", twelve(8, 0)),
+        ("um 8", twelve(8, 0)),
+        ("um zwölf", twelve(12, 0)),
+        ("um eins", twelve(1, 0)),
+        ("um 15", TimeExpression::Time(at(15, 0))),
+        ("um 0", TimeExpression::Time(at(0, 0))),
+        ("um 8 abends", TimeExpression::Time(at(20, 0))),
+        ("morgen um 8", on(TomorrowAfterNight, at(8, 0))),
+        ("morgen um zwei", on(TomorrowAfterNight, at(14, 0))),
+        ("heute um acht", TimeExpression::TwelveHourToday(at(8, 0))),
+        ("heute Abend um 8", on(Today, at(20, 0))),
+        ("Freitagabend um acht", on(weekday(Friday, None), at(20, 0))),
+        ("morgen früh um 7", on(TomorrowAfterNight, at(7, 0))),
+        // The longer forms still win.
+        ("um 8 Uhr", TimeExpression::Time(at(8, 0))),
+        ("um 8:30", TimeExpression::Time(at(8, 30))),
+        ("um 8.15 Uhr", TimeExpression::Time(at(8, 15))),
+        ("um 8 Uhr 30", TimeExpression::Time(at(8, 30))),
+        ("um zehn nach acht", twelve(8, 10)),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+    rejects_with("acht", "write `um acht` or `acht Uhr`");
+    rejects_with("8", "write `um 8` or `8 Uhr`");
+    rejects_with("um ein", "write `um eins`");
+    rejects_with("um dreizehn", "write `dreizehn Uhr`");
+    rejects_with("um 24", "`0 Uhr`");
+    rejects_with("morgen acht", "write `um acht`");
+}
+
+#[test]
+fn minute_words_two_to_twenty_count_before_nach_and_vor() {
+    let twelve = |hour, minute| TimeExpression::TwelveHourTime(at(hour, minute));
+    for (input, expected) in [
+        ("zwei nach acht", twelve(8, 2)),
+        ("drei vor acht", twelve(7, 57)),
+        ("fünfzehn nach acht", twelve(8, 15)),
+        ("neunzehn vor neun", twelve(8, 41)),
+        ("drei vor halb neun", twelve(8, 27)),
+        ("sieben nach halb neun", twelve(8, 37)),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+    rejects_with("fünfundzwanzig nach acht", "say `5 vor halb 9`");
+    rejects_with("elf nach halb acht", "1-10 minutes");
+}
+
+#[test]
+fn clock_words_take_minute_words_and_twenty_four_hours() {
+    let twelve = |hour, minute| TimeExpression::TwelveHourTime(at(hour, minute));
+    for (input, expected) in [
+        ("acht Uhr dreißig", twelve(8, 30)),
+        ("um acht Uhr fünfzehn", twelve(8, 15)),
+        ("um acht Uhr fünfundvierzig", twelve(8, 45)),
+        ("um acht Uhr eins", twelve(8, 1)),
+        (
+            "um acht Uhr dreißig abends",
+            TimeExpression::Time(at(20, 30)),
+        ),
+        ("um dreizehn Uhr", TimeExpression::Time(at(13, 0))),
+        ("um dreiundzwanzig Uhr", TimeExpression::Time(at(23, 0))),
+        ("zwanzig Uhr", TimeExpression::Time(at(20, 0))),
+        ("zwanzig Uhr dreißig", TimeExpression::Time(at(20, 30))),
+        ("null Uhr", TimeExpression::Time(at(0, 0))),
+        ("Zwanzig Uhr dreißig", TimeExpression::Time(at(20, 30))),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+    rejects_with("vierundzwanzig Uhr", "`0 Uhr`");
+    rejects_with("dreißig Uhr", "invalid time");
+    assert!(parse("acht Uhr Dreißig", Language::German).is_err());
+}
+
+#[test]
+fn weekdays_take_next_week_vorigen_and_uebernaechsten() {
+    use temps_core::Weekday::{Friday, Monday};
+    use temps_core::WeekdayModifier::{AfterNext, Last, NextWeek};
+    for (input, expected) in [
+        ("nächste Woche Freitag", weekday(Friday, Some(NextWeek))),
+        ("Freitag nächste Woche", weekday(Friday, Some(NextWeek))),
+        ("Freitag nächster Woche", weekday(Friday, Some(NextWeek))),
+        ("am Freitag nächster Woche", weekday(Friday, Some(NextWeek))),
+        ("vorigen Freitag", weekday(Friday, Some(Last))),
+        ("voriger Freitag", weekday(Friday, Some(Last))),
+        ("am vorigen Freitag", weekday(Friday, Some(Last))),
+        ("übernächsten Montag", weekday(Monday, Some(AfterNext))),
+        ("übernächster Montag", weekday(Monday, Some(AfterNext))),
+        ("am übernächsten Montag", weekday(Monday, Some(AfterNext))),
+        ("uebernaechsten Montag", weekday(Monday, Some(AfterNext))),
+        ("heute in einer Woche", DayReference::DaysFromToday(7)),
+        ("morgen in einer Woche", DayReference::DaysFromToday(8)),
+        ("heute in zwei Wochen", DayReference::DaysFromToday(14)),
+        ("heute in 14 Tagen", DayReference::DaysFromToday(14)),
+        ("gestern in einer Woche", DayReference::DaysFromToday(6)),
+    ] {
+        assert_eq!(day(input), expected, "{input:?}");
+    }
+    assert_eq!(
+        parse_de("Freitag nächste Woche um 8 Uhr"),
+        on(weekday(Friday, Some(NextWeek)), at(8, 0))
+    );
+    assert_eq!(
+        parse_de("heute in einer Woche um 15 Uhr"),
+        on(DayReference::DaysFromToday(7), at(15, 0))
+    );
+    // The night after it is one more day on.
+    assert_eq!(
+        parse_de("heute in einer Woche um Mitternacht"),
+        on(DayReference::DaysFromToday(8), at(0, 0))
+    );
+    rejects_with("nächsten Freitag nächste Woche", "already names the week");
+    rejects_with("heute in 3 Stunden", "count days or weeks");
+    rejects_with("heute in anderthalb Wochen", "whole days or weeks");
+    rejects_with("heute in 2 Tage", "write `Tagen`");
+    rejects_with("morgen in 2147483647 Tagen", "number too large");
+    for input in ["nächster Woche Freitag", "Freitag nächste woche"] {
+        assert!(parse(input, Language::German).is_err(), "{input:?}");
+    }
+}
+
+#[test]
+fn dates_without_a_year_abbreviated_months_commas_and_two_digit_years() {
+    use temps_core::{AbsoluteTime, StandardDate};
+    let yearless = |day, month, time| TimeExpression::YearlessDate { day, month, time };
+    let date = |day, month, year| TimeExpression::Date(StandardDate { day, month, year });
+    let at_date = |day, month, year, hour, minute| {
+        TimeExpression::Absolute(AbsoluteTime {
+            year,
+            month,
+            day,
+            hour: Some(hour),
+            minute: Some(minute),
+            second: Some(0),
+            nanosecond: None,
+            timezone: None,
+        })
+    };
+    for (input, expected) in [
+        ("am 1. März", yearless(1, 3, None)),
+        ("1. März", yearless(1, 3, None)),
+        ("15. März", yearless(15, 3, None)),
+        ("15.03.", yearless(15, 3, None)),
+        ("am 15.03.", yearless(15, 3, None)),
+        ("am ersten März", yearless(1, 3, None)),
+        ("am dritten Mai", yearless(3, 5, None)),
+        ("am siebten Juli", yearless(7, 7, None)),
+        ("am zwanzigsten Juni", yearless(20, 6, None)),
+        ("am einunddreißigsten Dezember", yearless(31, 12, None)),
+        ("am 29. Februar", yearless(29, 2, None)),
+        ("am 1. März um 14 Uhr", yearless(1, 3, Some(at(14, 0)))),
+        (
+            "am ersten März um halb vier",
+            yearless(1, 3, Some(at(15, 30))),
+        ),
+        ("15.03. 14:30", yearless(15, 3, Some(at(14, 30)))),
+        ("1. Jan. 2025", date(1, 1, 2025)),
+        ("3. Sept. 2025", date(3, 9, 2025)),
+        ("3. Sep. 2025", date(3, 9, 2025)),
+        ("10. Mär. 2025", date(10, 3, 2025)),
+        ("24. Dez.", yearless(24, 12, None)),
+        ("05.03.24", date(5, 3, 2024)),
+        ("05.03.69", date(5, 3, 2069)),
+        ("05.03.70", date(5, 3, 1970)),
+        ("15.03.2024 14:30", at_date(15, 3, 2024, 14, 30)),
+        ("am 15.03.2024 15 Uhr", at_date(15, 3, 2024, 15, 0)),
+        ("15.03.2024, 14:30", at_date(15, 3, 2024, 14, 30)),
+        ("Freitag, 15.03.2024", date(15, 3, 2024)),
+        ("Fr., 15.03.2024", date(15, 3, 2024)),
+        ("Freitag, 15. März 2024", date(15, 3, 2024)),
+        ("Freitag, 15.03.2024 um 14 Uhr", at_date(15, 3, 2024, 14, 0)),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+    use DayReference::TomorrowAfterNight;
+    use temps_core::Weekday::Friday;
+    assert_eq!(
+        parse_de("Freitag, 20 Uhr"),
+        on(weekday(Friday, None), at(20, 0))
+    );
+    assert_eq!(parse_de("morgen, 8 Uhr"), on(TomorrowAfterNight, at(8, 0)));
+    for (input, reason) in [
+        ("Montag, 15.03.2024", "is a Freitag"),
+        ("Montag, 15. März 2024", "is a Freitag"),
+        ("Montag, 15. März", "needs the year"),
+        ("15.03.0000", "no year 0000"),
+        ("30.02.", "invalid calendar date"),
+        ("ersten März", "takes `am`"),
+        ("15.03.2024 halb vier", "write `um`"),
+        ("1. jan. 2025", "write `Jan.`"),
+        ("Freitag, Abend", "comma"),
+    ] {
+        rejects_with(input, reason);
+    }
+    for input in [
+        "am Ersten März",
+        "am erster März",
+        "Montag 15.03.2024",
+        "15.03.123",
+    ] {
+        assert!(
+            parse(input, Language::German).is_err(),
+            "{input:?} must not parse"
+        );
+    }
+}
+
+#[test]
+fn amounts_take_ein_paar_quarter_words_std_and_no_und() {
+    use Direction::{Future, Past};
+    use TimeUnit::{Day, Hour, Minute};
+    for (input, expected) in [
+        ("in ein paar Minuten", en("in a couple of minutes")),
+        ("in ein paar Stunden", en("in a couple of hours")),
+        ("vor ein paar Tagen", en("a couple of days ago")),
+        ("in einer viertel Stunde", relative(15, Minute, Future)),
+        ("in einer dreiviertel Stunde", relative(45, Minute, Future)),
+        ("in einer halben Std.", relative(30, Minute, Future)),
+        ("in einer halben Std", relative(30, Minute, Future)),
+        (
+            "in 2 Stunden 20 Minuten",
+            sum((2, Hour), (20, Minute), Future),
+        ),
+        (
+            "in 1 Stunde 30 Minuten",
+            sum((1, Hour), (30, Minute), Future),
+        ),
+        ("vor 2 Tagen 3 Stunden", sum((2, Day), (3, Hour), Past)),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+    rejects_with("vor ein paar Tage", "write `Tagen`");
+    rejects_with("in einer Viertel Stunde", "write `einer viertel Stunde`");
+    rejects_with("in 20 Minuten 2 Stunden", "smaller unit");
+    rejects_with("In Einer Woche", "write `einer`");
+}
+
+#[test]
+fn a_day_takes_zu_mittag_and_a_time_after_its_part() {
+    use DayReference::{Today, TomorrowAfterNight};
+    use temps_core::Weekday::Monday;
+    for (input, expected) in [
+        ("heute zu Mittag", on(Today, at(12, 0))),
+        ("morgen zu Mittag", on(TomorrowAfterNight, at(12, 0))),
+        ("Montag zu Mittag", on(weekday(Monday, None), at(12, 0))),
+        ("heute Abend 8 Uhr", on(Today, at(20, 0))),
+        ("morgen früh 7 Uhr", on(TomorrowAfterNight, at(7, 0))),
+        ("heute Abend 20:30", on(Today, at(20, 30))),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+    for (input, reason) in [
+        ("morgen abends", "`morgen Abend`"),
+        ("morgen nachmittags", "`morgen Nachmittag`"),
+        ("morgen vormittags", "`morgen Vormittag`"),
+        ("morgen morgens", "`morgen früh`"),
+        ("heute abends", "`heute Abend`"),
+        ("Montag abends", "`Montagabend`"),
+        ("heute Abend halb acht", "write `um`"),
+        ("heute zu mittag", "write `Mittag`"),
+    ] {
+        rejects_with(input, reason);
+    }
+    // One short hint, not the list of every form a day takes.
+    let message = parse("morgen abends", Language::German)
+        .unwrap_err()
+        .to_string();
+    assert!(!message.contains("expected"), "{message}");
+}
+
+/// `morgen` with a time at or after 04:00 is `TomorrowAfterNight`; bare
+/// `morgen` and earlier times stay `Tomorrow`.
+#[test]
+fn morgen_with_a_daytime_is_tomorrow_after_the_night() {
+    use DayReference::{Tomorrow, TomorrowAfterNight};
+    assert_eq!(day("morgen"), Tomorrow);
+    for (input, expected) in [
+        ("morgen um 4 Uhr", on(TomorrowAfterNight, at(4, 0))),
+        ("morgen um 3:59", on(Tomorrow, at(3, 59))),
+        ("morgen um 0 Uhr", on(Tomorrow, at(0, 0))),
+        ("morgen Abend", on(TomorrowAfterNight, at(18, 0))),
+        ("morgen um halb acht", on(TomorrowAfterNight, at(7, 30))),
+        // Other days are untouched, and English never says it.
+        (
+            "übermorgen um 8 Uhr",
+            on(DayReference::DayAfterTomorrow, at(8, 0)),
+        ),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+    assert_eq!(en("tomorrow at 8:00"), on(Tomorrow, at(8, 0)));
+}
+
+#[test]
+fn diagnostics_name_the_fix_for_round_six() {
+    for (input, reason) in [
+        ("14.30", "write `14.30 Uhr` or `14:30`"),
+        ("Mittwoch 8.00", "write `8.00 Uhr` or `8:00`"),
+        ("24 Uhr", "write `0 Uhr` or `um Mitternacht`"),
+        ("24:00", "write `0 Uhr` or `um Mitternacht`"),
+        ("morgen um 24 Uhr", "`0 Uhr`"),
+        ("in 5Minuten", "put a space"),
+    ] {
+        rejects_with(input, reason);
+    }
+    // `In Einer Woche` points at `Einer`.
+    let Err(TempsError::ParseError { position, .. }) = parse("In Einer Woche", Language::German)
+    else {
+        panic!("must not parse");
+    };
+    assert_eq!(position, Some(3));
+    // The expected list after a day is short and has no transliterations.
+    for input in ["morgen xyz", "Freitag xyz", "heute Abend xyz"] {
+        let message = parse(input, Language::German).unwrap_err().to_string();
+        for raw in ["zwoelf", "fuenf", "frueh", "spaeter", "naechste"] {
+            assert!(!message.contains(raw), "{input:?}: {message}");
+        }
     }
 }

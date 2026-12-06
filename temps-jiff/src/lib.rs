@@ -243,12 +243,6 @@ fn unsupported(what: &impl std::fmt::Debug) -> TempsError {
     TempsError::unsupported_operation(format!("{what:?}"))
 }
 
-/// The civil date `day_ref` names, counted in calendar days from `now`'s local
-/// date.
-///
-/// Only the date is computed; turning it into an instant is left to the
-/// caller, so a day-at-time expression never has to materialise a midnight it
-/// was not asked for.
 /// The second instant of `zoned`'s wall time, when that wall time falls in a
 /// fall-back fold and `zoned` is the first.
 fn later_in_fold(zoned: &ZonedDateTime) -> Option<ZonedDateTime> {
@@ -260,10 +254,35 @@ fn later_in_fold(zoned: &ZonedDateTime) -> Option<ZonedDateTime> {
     (later > *zoned).then_some(later)
 }
 
+/// Whether `resolved`, the instant for the wall time `requested`, has passed
+/// at `now`. A wall time a spring-forward gap skips (so `resolved` reads
+/// later) has passed iff it is before now's wall time: at 03:10, just after
+/// the gap, 02:30 has passed even though its shifted 03:30 has not.
+fn has_passed(
+    resolved: &ZonedDateTime,
+    requested: jiff::civil::DateTime,
+    now: &ZonedDateTime,
+) -> bool {
+    if resolved.datetime() == requested {
+        resolved < now
+    } else {
+        requested < now.datetime()
+    }
+}
+
+/// The civil date `day_ref` names, counted in calendar days from `now`'s local
+/// date.
+///
+/// Only the date is computed; turning it into an instant is left to the
+/// caller, so a day-at-time expression never has to materialise a midnight it
+/// was not asked for.
 fn day_reference_date(now: &ZonedDateTime, day_ref: DayReference) -> Result<jiff::civil::Date> {
     let today = now.date();
     let (days, description) = match day_ref {
         DayReference::Today => return Ok(today),
+        DayReference::DaysFromToday(days) => (i64::from(days), "the requested day"),
+        // Before 04:00 the coming morning is today's.
+        DayReference::TomorrowAfterNight => (i64::from(now.hour() >= 4), "tomorrow"),
         DayReference::Yesterday => (-1, "yesterday"),
         DayReference::Tomorrow => (1, "tomorrow"),
         DayReference::DayBeforeYesterday => (-2, "day before yesterday"),
@@ -290,12 +309,16 @@ fn day_reference_date(now: &ZonedDateTime, day_ref: DayReference) -> Result<jiff
         other => return Err(unsupported(&other)),
     };
 
-    today.checked_add(Span::new().days(days)).map_err(|e| {
+    let failed = |e: jiff::Error| {
         TempsError::date_calculation_with_source(
             format!("Failed to calculate {description}"),
             e.to_string(),
         )
-    })
+    };
+    // `try_days`: `DaysFromToday` may exceed what a `Span` holds.
+    today
+        .checked_add(Span::new().try_days(days).map_err(failed)?)
+        .map_err(failed)
 }
 
 impl TimeParser for JiffProvider {
@@ -476,31 +499,24 @@ impl TimeParser for JiffProvider {
             TimeExpression::Time(time) => {
                 // A bare time means its next occurrence: today if it has not
                 // passed yet, otherwise tomorrow.
-                let today = (|| -> Result<Self::DateTime> {
-                    let now = self.now();
-                    let date = now.date();
-
-                    if !is_valid_time(time.hour, time.minute, time.second, time.meridiem) {
-                        return Err(TempsError::invalid_time(
-                            time.hour,
-                            time.minute,
-                            time.second,
-                        ));
-                    }
-
-                    let hour = convert_12_to_24_hour(time.hour, time.meridiem.as_ref());
-
-                    let (hour, minute, second, nanosecond) =
-                        jiff_time_components(hour, time.minute, time.second, 0)?;
-
-                    date.at(hour, minute, second, nanosecond)
-                        .to_zoned_datetime(now.time_zone().clone())
-                        .map_err(|e| {
-                            TempsError::backend_error(format!("Failed to create time: {e}"), "jiff")
-                        })
-                })()?;
                 let now = self.now();
-                if today >= now {
+                if !is_valid_time(time.hour, time.minute, time.second, time.meridiem) {
+                    return Err(TempsError::invalid_time(
+                        time.hour,
+                        time.minute,
+                        time.second,
+                    ));
+                }
+                let hour = convert_12_to_24_hour(time.hour, time.meridiem.as_ref());
+                let (hour, minute, second, nanosecond) =
+                    jiff_time_components(hour, time.minute, time.second, 0)?;
+                let requested = now.date().at(hour, minute, second, nanosecond);
+                let today = requested
+                    .to_zoned_datetime(now.time_zone().clone())
+                    .map_err(|e| {
+                        TempsError::backend_error(format!("Failed to create time: {e}"), "jiff")
+                    })?;
+                if !has_passed(&today, requested, &now) {
                     Ok(today)
                 } else if let Some(later) = later_in_fold(&today).filter(|later| *later >= now) {
                     // The first pass through a repeated hour is over; the second is ahead.
@@ -542,7 +558,16 @@ impl TimeParser for JiffProvider {
                 };
                 let morning = today(am)?;
                 let now = self.now();
-                if morning >= now {
+                // `today(am)` validated the time, so this cannot fail.
+                let requested = jiff::civil::Time::new(
+                    i8::try_from(am.hour).unwrap_or(0),
+                    i8::try_from(am.minute).unwrap_or(0),
+                    i8::try_from(am.second).unwrap_or(0),
+                    0,
+                )
+                .map(|wall| now.date().to_datetime(wall))
+                .unwrap_or_else(|_| morning.datetime());
+                if !has_passed(&morning, requested, &now) {
                     Ok(morning)
                 } else if let Some(later) = later_in_fold(&morning).filter(|later| *later >= now) {
                     Ok(later)
@@ -655,6 +680,62 @@ impl TimeParser for JiffProvider {
                     .map_err(|e| {
                         TempsError::backend_error(format!("Failed to create date: {e}"), "jiff")
                     })
+            }
+            TimeExpression::YearlessDate { day, month, time } => {
+                let now = self.now();
+                let today = now.date();
+                let wall = match time {
+                    None => None,
+                    Some(time) => {
+                        if !is_valid_time(time.hour, time.minute, time.second, time.meridiem) {
+                            return Err(TempsError::invalid_time(
+                                time.hour,
+                                time.minute,
+                                time.second,
+                            ));
+                        }
+                        let hour = convert_12_to_24_hour(time.hour, time.meridiem.as_ref());
+                        let (hour, minute, second, nanosecond) =
+                            jiff_time_components(hour, time.minute, time.second, 0)?;
+                        Some(
+                            jiff::civil::Time::new(hour, minute, second, nanosecond)
+                                .map_err(|e| TempsError::backend_error(e.to_string(), "jiff"))?,
+                        )
+                    }
+                };
+                let invalid = || {
+                    TempsError::invalid_date(u16::try_from(today.year()).unwrap_or(0), month, day)
+                };
+                let (month_i8, day_i8) = (
+                    i8::try_from(month).map_err(|_| invalid())?,
+                    i8::try_from(day).map_err(|_| invalid())?,
+                );
+                // 29 February recurs at most 8 years apart (2096, then 2104).
+                for offset in 0..=8 {
+                    let Some(year) = today.year().checked_add(offset) else {
+                        break;
+                    };
+                    let Ok(date) = jiff::civil::Date::new(year, month_i8, day_i8) else {
+                        continue;
+                    };
+                    if date < today {
+                        continue;
+                    }
+                    let requested = date.to_datetime(wall.unwrap_or(jiff::civil::Time::midnight()));
+                    let zoned = requested
+                        .to_zoned_datetime(now.time_zone().clone())
+                        .map_err(|e| {
+                            TempsError::date_calculation_with_source(
+                                ERR_DAY_TIME_OUT_OF_RANGE,
+                                e.to_string(),
+                            )
+                        })?;
+                    if wall.is_some() && date == today && has_passed(&zoned, requested, &now) {
+                        continue;
+                    }
+                    return Ok(zoned);
+                }
+                Err(invalid())
             }
             other => Err(unsupported(&other)),
         }

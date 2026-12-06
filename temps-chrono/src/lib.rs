@@ -81,7 +81,7 @@
 
 use chrono::{
     DateTime, Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta,
-    TimeZone, Utc,
+    TimeZone, Timelike, Utc,
 };
 use temps_core::{
     DayReference, Direction, Language, Result, TempsError, Time, TimeExpression, TimeParser,
@@ -251,15 +251,32 @@ fn unsupported(what: &impl std::fmt::Debug) -> TempsError {
     TempsError::unsupported_operation(format!("{what:?}"))
 }
 
-/// The civil date `day_ref` names, counted in calendar days from `today`.
+/// Whether `resolved`, the instant for the wall time `requested`, has passed
+/// at `now`. A wall time a spring-forward gap skips (so `resolved` reads
+/// later) has passed iff it is before now's wall time: at 03:10, just after
+/// the gap, 02:30 has passed even though its shifted 03:30 has not.
+fn has_passed(resolved: DateTime<Local>, requested: NaiveDateTime, now: DateTime<Local>) -> bool {
+    if resolved.naive_local() == requested {
+        resolved < now
+    } else {
+        requested < now.naive_local()
+    }
+}
+
+/// The civil date `day_ref` names, counted in calendar days from `now`'s
+/// local date.
 ///
 /// Only the date is computed; turning it into an instant is left to the
 /// caller, so a day-at-time expression never resolves a midnight it was not
 /// asked for. On chrono's first date, east of UTC, that midnight is before the
 /// first UTC instant even though the afternoon is not.
-fn day_reference_date(today: NaiveDate, day_ref: DayReference) -> Result<NaiveDate> {
+fn day_reference_date(now: NaiveDateTime, day_ref: DayReference) -> Result<NaiveDate> {
+    let today = now.date();
     let days = match day_ref {
         DayReference::Today => 0,
+        DayReference::DaysFromToday(days) => i64::from(days),
+        // Before 04:00 the coming morning is today's.
+        DayReference::TomorrowAfterNight => i64::from(now.hour() >= 4),
         DayReference::Yesterday => -1,
         DayReference::Tomorrow => 1,
         DayReference::DayBeforeYesterday => -2,
@@ -568,18 +585,17 @@ impl TimeParser for ChronoProvider {
                 Ok(datetime)
             }
             TimeExpression::Day(day_ref) => {
-                let date = day_reference_date(self.local_now()?.date_naive(), day_ref)?;
+                let date = day_reference_date(self.local_now()?.naive_local(), day_ref)?;
                 resolve_local(date.and_time(NaiveTime::MIN))
             }
             TimeExpression::Time(time) => {
                 // A bare time means its next occurrence: today if it has not
                 // passed yet, otherwise tomorrow.
-                let today = (|| -> Result<Self::DateTime> {
-                    let wall = wall_time(&time)?;
-                    resolve_local(self.local_now()?.date_naive().and_time(wall))
-                })()?;
+                let wall = wall_time(&time)?;
                 let now = self.local_now()?;
-                if today >= now {
+                let requested = now.date_naive().and_time(wall);
+                let today = resolve_local(requested)?;
+                if !has_passed(today, requested, now) {
                     Ok(today)
                 } else if let Some(later) = later_in_fold(today).filter(|later| *later >= now) {
                     // The first pass through a repeated hour is over; the second is ahead.
@@ -621,7 +637,8 @@ impl TimeParser for ChronoProvider {
                 };
                 let morning = today(am)?;
                 let now = self.local_now()?;
-                if morning >= now {
+                let requested = now.date_naive().and_time(wall_time(&am)?);
+                if !has_passed(morning, requested, now) {
                     Ok(morning)
                 } else if let Some(later) = later_in_fold(morning).filter(|later| *later >= now) {
                     Ok(later)
@@ -642,7 +659,7 @@ impl TimeParser for ChronoProvider {
                 // Only the requested wall time is resolved to an instant. Going
                 // through the day's midnight first would fail on a day whose
                 // midnight is out of range even though the time itself is not.
-                let date = day_reference_date(self.local_now()?.date_naive(), day_time.day)?;
+                let date = day_reference_date(self.local_now()?.naive_local(), day_time.day)?;
                 resolve_local(date.and_time(wall_time(&day_time.time)?))
             }
             TimeExpression::LaterToday => {
@@ -676,6 +693,33 @@ impl TimeParser for ChronoProvider {
                     .and_hms_opt(0, 0, 0)
                     .ok_or_else(|| TempsError::date_calculation(ERR_MIDNIGHT_FAILED))
                     .and_then(resolve_local)
+            }
+            TimeExpression::YearlessDate { day, month, time } => {
+                let now = self.local_now()?;
+                let today = now.date_naive();
+                let wall = time.as_ref().map(wall_time).transpose()?;
+                // 29 February recurs at most 8 years apart (2096, then 2104).
+                for offset in 0..=8 {
+                    let Some(date) = today.year().checked_add(offset).and_then(|year| {
+                        NaiveDate::from_ymd_opt(year, u32::from(month), u32::from(day))
+                    }) else {
+                        continue;
+                    };
+                    if date < today {
+                        continue;
+                    }
+                    let requested = date.and_time(wall.unwrap_or(NaiveTime::MIN));
+                    let resolved = resolve_local(requested)?;
+                    if wall.is_some() && date == today && has_passed(resolved, requested, now) {
+                        continue;
+                    }
+                    return Ok(resolved);
+                }
+                Err(TempsError::invalid_date(
+                    u16::try_from(today.year()).unwrap_or(0),
+                    month,
+                    day,
+                ))
             }
             other => Err(unsupported(&other)),
         }
