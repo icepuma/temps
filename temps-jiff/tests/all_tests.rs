@@ -1323,3 +1323,101 @@ fn civil_datetime_just_before_timestamp_min_is_rejected() {
         .unwrap();
     assert!(a_day_later.checked_sub(Span::new().days(1)).is_err());
 }
+
+// ===== German: the 12-hour clock, parts of the day, fractions =====
+
+/// Resolve German `input` in Europe/Berlin at the given local time and give
+/// the local result as `YYYY-MM-DDTHH:MM`.
+fn berlin(now: (i16, i8, i8, i8, i8), input: &str) -> String {
+    let (y, m, d, hour, minute) = now;
+    let provider = JiffProvider::at(at_zone("Europe/Berlin", y, m, d, hour, minute));
+    resolve(&provider, input, Language::German)
+        .strftime("%Y-%m-%dT%H:%M")
+        .to_string()
+}
+
+/// A bare `halb acht` is whichever of 07:30 and 19:30 comes next.
+#[test]
+fn a_bare_twelve_hour_time_resolves_to_whichever_reading_comes_next() {
+    let sunday = |hour| (2026, 12, 6, hour, 0);
+    for (now, input, expected) in [
+        (sunday(10), "halb acht", "2026-12-06T19:30"),
+        (sunday(6), "halb acht", "2026-12-06T07:30"),
+        (sunday(20), "halb acht", "2026-12-07T07:30"),
+        (sunday(23), "halb eins", "2026-12-07T00:30"),
+        (sunday(10), "halb eins", "2026-12-06T12:30"),
+        (sunday(10), "Viertel nach zwölf", "2026-12-06T12:15"),
+        (sunday(13), "Viertel nach zwölf", "2026-12-07T00:15"),
+        (sunday(10), "um Viertel vor elf", "2026-12-06T10:45"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn german_parts_of_the_day_resolve_on_the_right_day() {
+    // Sunday 2026-12-06, 10:00.
+    let now = (2026, 12, 6, 10, 0);
+    for (input, expected) in [
+        ("morgen um halb vier", "2026-12-07T15:30"),
+        ("heute Abend um 20 Uhr", "2026-12-06T20:00"),
+        ("heute Abend um halb acht", "2026-12-06T19:30"),
+        ("Freitagabend um 8 Uhr", "2026-12-11T20:00"),
+        ("Freitagnacht um 2 Uhr", "2026-12-12T02:00"),
+        ("heute Nacht um 1 Uhr", "2026-12-07T01:00"),
+        ("heute Nacht", "2026-12-06T22:00"),
+        ("um 2 Uhr nachts", "2026-12-07T02:00"),
+        ("um 8 Uhr abends", "2026-12-06T20:00"),
+        ("heute um Mitternacht", "2026-12-07T00:00"),
+        ("gestern um Mitternacht", "2026-12-06T00:00"),
+        ("morgen um Mitternacht", "2026-12-08T00:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?}");
+    }
+    let friday = (2026, 12, 11, 10, 0);
+    assert_eq!(berlin(friday, "Freitagnacht um 2 Uhr"), "2026-12-12T02:00");
+    let saturday = (2026, 12, 12, 10, 0);
+    assert_eq!(
+        berlin(saturday, "Freitagnacht um 2 Uhr"),
+        "2026-12-19T02:00"
+    );
+}
+
+/// A fraction of a day keeps its whole days on the calendar: across the
+/// spring-forward night `in 2,5 Tagen` is 12 wall-clock hours after `in 2
+/// Tagen`, not 13.
+#[test]
+fn german_fractional_days_keep_calendar_days_across_a_transition() {
+    // Europe/Berlin springs forward on 2024-03-31 at 02:00, falls back on
+    // 2024-10-27 at 03:00.
+    let spring = (2024, 3, 30, 12, 0);
+    let autumn = (2024, 10, 26, 12, 0);
+    for (now, input, expected) in [
+        (spring, "in 2 Tagen", "2024-04-01T12:00"),
+        (spring, "in 2,5 Tagen", "2024-04-02T00:00"),
+        (spring, "in anderthalb Tagen", "2024-04-01T00:00"),
+        (spring, "in 1,5 Wochen", "2024-04-10T00:00"),
+        (spring, "in einer halben Woche", "2024-04-03T00:00"),
+        (autumn, "in 2,5 Tagen", "2024-10-29T00:00"),
+        // 60 elapsed hours back would be 2024-03-29T23:00.
+        ((2024, 4, 1, 12, 0), "vor 2,5 Tagen", "2024-03-30T00:00"),
+        // `und` combines amounts the same way.
+        (spring, "in 2 Tagen und 12 Stunden", "2024-04-02T00:00"),
+        // Hours stay elapsed time: 36 hours from noon, across the lost hour.
+        (spring, "in 36 Stunden", "2024-04-01T01:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn a_relative_sum_overflows_like_a_single_amount() {
+    let provider = JiffProvider::at(utc(2024, 1, 1, 0, 0));
+    let error = provider
+        .parse_expression(parse("in 1000000000000000000,5 Tagen", Language::German).unwrap())
+        .unwrap_err();
+    assert!(
+        matches!(error, TempsError::ArithmeticOverflow { .. }),
+        "{error:?}"
+    );
+}
