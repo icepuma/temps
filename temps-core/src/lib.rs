@@ -1741,8 +1741,11 @@ pub mod language {
 ///   "tomorrow at noon", "tomorrow morning"
 ///
 /// ## German
-/// - Relative: "in 5 Minuten", "vor 2 Stunden", "in einer Woche"; fractions
-///   are re-expressed exactly in a smaller unit: "in einer halben Stunde"
+/// - Relative: "in 5 Minuten", "vor 2 Stunden", "in einer Woche", "vor 1
+///   Tag"; the noun agrees with the amount as after `in`/`vor`: singular
+///   after "1" and "einer"/"einem" (by gender), the dative plural otherwise,
+///   so "in 2 Tage" and "in eine Woche" are rejected. Fractions are
+///   re-expressed exactly in a smaller unit: "in einer halben Stunde"
 ///   (30 minutes), "vor einem halben Jahr" (6 months), "in einer
 ///   Viertelstunde", "in einer Dreiviertelstunde", "in anderthalb Stunden"
 ///   (90 minutes), "vor eineinhalb Tagen" (36 hours), "in zweieinhalb
@@ -1752,17 +1755,21 @@ pub mod language {
 ///   months, for years); one that no unit holds exactly, like "in einem
 ///   halben Monat" or "in 0,1 Sekunden", is rejected
 /// - Days: "heute", "gestern", "morgen", "übermorgen", "Montag",
-///   "nächsten Montag", "letzten Freitag", "diesen Mittwoch", "am kommenden
-///   Dienstag"
-/// - Times (24-hour): "14:30", "9:45 Uhr", "15 Uhr", "Mittag", "Mitternacht",
-///   "halb vier" (3:30), "Viertel nach drei", "Viertel vor vier", and the
-///   regional "viertel acht" (7:15), "dreiviertel vier" (3:45)
+///   "nächsten Montag", "nächster Montag", "letzten Freitag", "diesen
+///   Mittwoch", "am kommenden Dienstag"
+/// - Times (24-hour): "14:30", "9:45 Uhr", "15 Uhr", "0 Uhr", "um 15 Uhr",
+///   "mittags", "zu Mittag", "Mitternacht", "um Mitternacht"
+/// - Times (12-hour clock, hours 1-12): "halb vier" (3:30), "Viertel nach
+///   drei", "Viertel vor vier", "um halb acht", and the regional "viertel
+///   acht" (7:15), "dreiviertel vier" (3:45), all on the 12-hour clock:
+///   "Viertel nach zwölf" is 12:15, "halb eins" 12:30
 /// - Dates: "15.03.2024"
 /// - Combined: "morgen um 14:30", "nächsten Montag um 21:00 Uhr",
 ///   "morgen um 15 Uhr", "morgen um halb vier", "morgen um viertel acht",
-///   "morgen um Mitternacht",
-///   "heute Abend", "heute Nacht", "morgen früh"
-/// - Vague: "später", "später heute"
+///   "morgen um Mitternacht", "heute Abend", "heute Nacht", "heute Mittag",
+///   "morgen früh" (not "morgen Morgen"), "Freitag Abend", and the one-word
+///   "Freitagabend", "am Montagmorgen", "Montagabend um 20 Uhr"
+/// - Vague: "später", "heute später", "später am Tag"
 ///
 /// ## ISO 8601 (both languages)
 /// - "2024-01-15"
