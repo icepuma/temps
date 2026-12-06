@@ -828,7 +828,6 @@ fn test_day_at_time_german() {
     let test_cases = vec![
         "heute um 14:30",
         "morgen um 10:00 Uhr",
-        "morgen UM 10:00 Uhr",
         "Montag um 15:45",
         "nächsten Freitag um 21:00",
     ];

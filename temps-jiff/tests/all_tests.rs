@@ -634,12 +634,12 @@ fn each_kind_of_out_of_range_result_gets_the_documented_variant() {
     const OVERFLOW: &str = "ArithmeticOverflow";
     const BACKEND: &str = "BackendError";
     let cases = [
-        // A day with a time, even when only the time is out of range...
+        // A day with a time, even when only the time is out of range, and
+        // a bare time alike.
         (&near_the_end, "today at 22:00:01", DATE_CALCULATION),
         (&near_the_start, "today at 01:00", DATE_CALCULATION),
-        // ...but a bare time is the backend's error.
-        (&near_the_end, "22:00:01", BACKEND),
-        (&near_the_start, "01:00", BACKEND),
+        (&near_the_end, "22:00:01", DATE_CALCULATION),
+        (&near_the_start, "01:00", DATE_CALCULATION),
         (&near_the_end, "tomorrow", DATE_CALCULATION),
         (&near_the_end, "in 1 day", DATE_CALCULATION),
         (&near_the_end, "9999-12-30T22:00:01Z", BACKEND),
@@ -1877,4 +1877,105 @@ fn german_after_night_past_the_range_fails_like_morgen() {
             "{input:?}: {error:?}"
         );
     }
+}
+
+/// A weekday night without a week is the one still running before 04:00 of
+/// its next day, else the next one; a named week keeps week semantics.
+#[test]
+fn german_weekday_night_said_during_it_is_tonight() {
+    // Saturday 2026-12-05.
+    let saturday = |hour, minute| (2026, 12, 5, hour, minute);
+    for (now, input, expected) in [
+        (saturday(1, 30), "Freitagnacht um 2", "2026-12-05T02:00"),
+        (
+            saturday(1, 30),
+            "diese Freitagnacht um 2",
+            "2026-12-05T02:00",
+        ),
+        (
+            saturday(1, 30),
+            "in der Freitagnacht um 2",
+            "2026-12-05T02:00",
+        ),
+        (saturday(3, 59), "Freitagnacht um 2", "2026-12-05T02:00"),
+        (saturday(5, 0), "Freitagnacht um 2", "2026-12-12T02:00"),
+        (
+            (2026, 12, 4, 22, 0),
+            "Freitagnacht um 2",
+            "2026-12-05T02:00",
+        ),
+        ((2026, 12, 6, 1, 0), "Samstagnacht um 2", "2026-12-06T02:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn german_counted_and_before_last_weeks() {
+    let sunday = (2026, 12, 6, 10, 0);
+    for (input, expected) in [
+        ("in einer Woche am Freitag", "2026-12-11T00:00"),
+        ("in 2 Wochen am Freitag", "2026-12-18T00:00"),
+        ("in 3 Wochen am Freitag", "2026-12-25T00:00"),
+        ("vorletzte Woche Freitag", "2026-11-20T00:00"),
+        ("Freitag vorletzter Woche", "2026-11-20T00:00"),
+        ("in einem Vierteljahr und 2 Monaten", "2027-05-06T10:00"),
+        ("am 15. März abends", "2027-03-15T18:00"),
+    ] {
+        assert_eq!(berlin(sunday, input), expected, "{input:?}");
+    }
+}
+
+/// On the Azores the 2026-10-25 fall-back repeats 00:00-00:59; an explicit
+/// day's midnight stays at its first pass.
+#[test]
+fn an_explicit_midnight_in_the_azores_fold_is_not_moved() {
+    let now: ZonedDateTime = "2026-10-25T00:30+00:00[Atlantic/Azores]".parse().unwrap();
+    let provider = JiffProvider::at(now);
+    for (input, language) in [
+        ("heute um 0 Uhr", Language::German),
+        ("gestern um Mitternacht", Language::German),
+        ("Sonntag um 0 Uhr", Language::German),
+        ("today at midnight", Language::English),
+        ("today at 12 am", Language::English),
+    ] {
+        assert_eq!(
+            resolve(&provider, input, language)
+                .strftime("%Y-%m-%dT%H:%M%:z")
+                .to_string(),
+            "2026-10-25T00:00+00:00",
+            "{input:?}"
+        );
+    }
+}
+
+/// At the end of jiff's range a 12-hour time takes the reading that resolves
+/// (in Berlin only 20:00, in Kiritimati only 08:00),
+/// and a bare time out of range is a date calculation error.
+#[test]
+fn german_twelve_hour_time_at_the_range_end() {
+    let kiritimati = |time: &str| -> JiffProvider {
+        JiffProvider::at(
+            format!("9999-12-31T{time}+14:00[Pacific/Kiritimati]")
+                .parse()
+                .unwrap(),
+        )
+    };
+    let show = |provider: &JiffProvider, input| {
+        resolve(provider, input, Language::German)
+            .strftime("%Y-%m-%dT%H:%M")
+            .to_string()
+    };
+    assert_eq!(berlin((9999, 12, 30, 10, 0), "um 8"), "9999-12-30T20:00");
+    assert_eq!(show(&kiritimati("03:30"), "um 8"), "9999-12-31T08:00");
+    // jiff's last instant is 9999-12-31T12:00 here: a time already past
+    // today has no tomorrow.
+    let error = kiritimati("11:00")
+        .parse_expression(parse("um 10 Uhr", Language::German).unwrap())
+        .unwrap_err();
+    assert!(
+        matches!(error, TempsError::DateCalculationError { .. }),
+        "{error:?}"
+    );
+    assert!(parse("in 1,5 Tagen und 12 Stunden", Language::German).is_err());
 }

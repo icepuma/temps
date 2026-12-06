@@ -43,13 +43,14 @@
 //! All parsing operations return `Result<ZonedDateTime, TempsError>`. Common errors include:
 //!
 //! - `ParseError`: Invalid input that cannot be parsed
-//! - `DateCalculationError`: A relative expression or a day reference, with or
-//!   without a time, whose result is outside jiff's range (the error's context
-//!   carries jiff's reason), or a negative relative amount
+//! - `DateCalculationError`: A relative expression, a day reference with or
+//!   without a time, or a bare time of day, whose result is outside jiff's
+//!   range (the error's context carries jiff's reason), or a negative
+//!   relative amount
 //! - `ArithmeticOverflow`: A relative amount too large for a `jiff::Span`
 //! - `InvalidDate`/`InvalidTime`: Components that are out of valid ranges
 //! - `BackendError`: Errors from the jiff library, including an absolute
-//!   expression, a calendar date or a bare time of day outside jiff's range
+//!   expression or a calendar date outside jiff's range
 //!
 //! [`JiffProvider`]'s range limits say which error each kind of expression
 //! gets at the edges of jiff's range, and how that differs from chrono.
@@ -60,8 +61,8 @@ use temps_core::{
     Weekday,
     errors::*,
     time_utils::{
-        calculate_timezone_offset_seconds, calculate_weekday_offset, convert_12_to_24_hour,
-        is_valid_time, is_valid_timezone_offset,
+        after_night, calculate_timezone_offset_seconds, calculate_weekday_offset,
+        convert_12_to_24_hour, is_valid_time, is_valid_timezone_offset,
     },
 };
 
@@ -85,16 +86,17 @@ use temps_core::{
 /// A date-only expression resolves to local midnight, so `9999-12-31` fails in
 /// UTC but succeeds in `Asia/Tokyo`. Expressions without their own offset
 /// resolve in the pinned clock's zone ([`JiffProvider::at`]), or in the system
-/// zone when the clock is not pinned. Past that point, absolute expressions,
-/// calendar dates (`31/12/9999`) and bare times of day (`22:30`) fail with
-/// `TempsError::BackendError`. Relative expressions (`in 1 day` from
-/// `9999-12-30T12:00Z`, say) and day references with or without a time
-/// (`tomorrow`, `tomorrow at 10:00`, `tonight`) fail with
+/// zone when the clock is not pinned. Past that point, absolute expressions
+/// and calendar dates (`31/12/9999`) fail with `TempsError::BackendError`.
+/// Relative expressions (`in 1 day` from `9999-12-30T12:00Z`, say), day
+/// references with or without a time (`tomorrow`, `tomorrow at 10:00`,
+/// `tonight`) and bare times of day (`22:30`) fail with
 /// `TempsError::DateCalculationError`. A day with a time fails that way even
 /// when the day's midnight is in range and only the time is not: pinned at
-/// `9999-12-30T12:00Z`, `today at 22:00:01` is a
-/// `TempsError::DateCalculationError`, while the bare time `22:00:01` is a
-/// `TempsError::BackendError`. A bare time already past today rolls over to
+/// `9999-12-30T12:00Z`, `today at 22:00:01` and the bare time `22:00:01` are
+/// both a `TempsError::DateCalculationError`. A 12-hour time (`halb neun`)
+/// takes whichever of its readings resolves when only one does. A bare time
+/// already past today rolls over to
 /// tomorrow, and fails like `tomorrow at …` when tomorrow is out of range.
 ///
 /// `later today` resolves at the upper edge, too. On a day whose next midnight
@@ -113,8 +115,8 @@ use temps_core::{
 /// calendar dates cannot get there, because their years are unsigned. Only
 /// relative expressions (`12100 years ago`) and expressions resolved against a
 /// clock pinned near the edge can. Those fail with
-/// `TempsError::DateCalculationError`, or with `TempsError::BackendError` for a
-/// bare time of day that falls before the limit. Calendar arithmetic that
+/// `TempsError::DateCalculationError`, a bare time of day that falls before
+/// the limit included. Calendar arithmetic that
 /// lands a fraction of a second before the limit fails with
 /// `TempsError::DateCalculationError` too. A time on the first representable day
 /// still resolves when the time itself is in range: pinned at
@@ -124,7 +126,8 @@ use temps_core::{
 /// **Which error.** An out-of-range result is reported by what produced it:
 ///
 /// - `TempsError::DateCalculationError` for a relative expression, a day
-///   reference with or without a time, and the rare `later today` failure
+///   reference with or without a time, a bare time of day, and the rare
+///   `later today` failure
 ///   above. Its message says what fell outside the range, and its `context`
 ///   carries jiff's reason.
 /// - `TempsError::ArithmeticOverflow` for a relative amount too large for a
@@ -132,8 +135,8 @@ use temps_core::{
 ///   days. That fails from any clock: `in 19999 years` is an
 ///   `ArithmeticOverflow`, while `in 19998 years` from 2024 is a
 ///   `DateCalculationError`.
-/// - `TempsError::BackendError` for an absolute expression, a calendar date or
-///   a bare time of day, carrying jiff's message.
+/// - `TempsError::BackendError` for an absolute expression or a calendar date,
+///   carrying jiff's message.
 ///
 /// These are range limits of the underlying library, not defects.
 /// `ChronoProvider` reaches far beyond both edges and accepts the same
@@ -307,7 +310,11 @@ fn day_reference_date(now: &ZonedDateTime, day_ref: DayReference) -> Result<jiff
             let target_offset = target_weekday.to_monday_zero_offset() as i64;
 
             (
-                calculate_weekday_offset(current_offset, target_offset, modifier),
+                calculate_weekday_offset(
+                    current_offset,
+                    target_offset,
+                    after_night(modifier, now.hour() < 4),
+                ),
                 "weekday",
             )
         }
@@ -530,7 +537,10 @@ impl TimeParser for JiffProvider {
                 let today = requested
                     .to_zoned_datetime(now.time_zone().clone())
                     .map_err(|e| {
-                        TempsError::backend_error(format!("Failed to create time: {e}"), "jiff")
+                        TempsError::date_calculation_with_source(
+                            ERR_DAY_TIME_OUT_OF_RANGE,
+                            e.to_string(),
+                        )
                     })?;
                 if !has_passed(&today, requested, &now) {
                     Ok(today)
@@ -555,9 +565,17 @@ impl TimeParser for JiffProvider {
                     hour: am.hour + 12,
                     ..am
                 };
-                let am = self.parse_expression(TimeExpression::Time(am))?;
-                let pm = self.parse_expression(TimeExpression::Time(pm))?;
-                Ok(am.min(pm))
+                // At either end of the range one reading may not resolve:
+                // the other then comes next. Only if neither does is it an
+                // error, the a.m. reading's.
+                match (
+                    self.parse_expression(TimeExpression::Time(am)),
+                    self.parse_expression(TimeExpression::Time(pm)),
+                ) {
+                    (Ok(am), Ok(pm)) => Ok(am.min(pm)),
+                    (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
+                    (Err(error), Err(_)) => Err(error),
+                }
             }
             TimeExpression::TwelveHourToday(time) => {
                 // Today's a.m. reading if it is still ahead, else the p.m. one.
@@ -572,7 +590,16 @@ impl TimeParser for JiffProvider {
                         time,
                     }))
                 };
-                let morning = today(am)?;
+                let evening = temps_core::Time {
+                    hour: am.hour + 12,
+                    ..am
+                };
+                // At the start of the range the morning may not resolve; the
+                // evening then still can.
+                let morning = match today(am) {
+                    Ok(morning) => morning,
+                    Err(error) => return today(evening).map_err(|_| error),
+                };
                 let now = self.now();
                 // `today(am)` validated the time, so this cannot fail.
                 let requested = jiff::civil::Time::new(
@@ -588,10 +615,7 @@ impl TimeParser for JiffProvider {
                 } else if let Some(later) = later_in_fold(&morning).filter(|later| *later >= now) {
                     Ok(later)
                 } else {
-                    let evening = today(temps_core::Time {
-                        hour: am.hour + 12,
-                        ..am
-                    })?;
+                    let evening = today(evening)?;
                     // The evening's second pass through a repeated hour, if
                     // that is still ahead; otherwise the evening, even passed.
                     Ok(later_in_fold(&evening)
@@ -643,7 +667,12 @@ impl TimeParser for JiffProvider {
                 // Today, past the first pass through a repeated hour: the
                 // second pass, if that is still ahead.
                 Ok(later_in_fold(&zoned)
-                    .filter(|later| date == now.date() && zoned < now && *later >= now)
+                    .filter(|later| {
+                        // An explicit day's 00:00 is its first instant, even
+                        // where a fold repeats midnight.
+                        let midnight = (hour, minute, second) == (0, 0, 0);
+                        !midnight && date == now.date() && zoned < now && *later >= now
+                    })
                     .unwrap_or(zoned))
             }
             TimeExpression::LaterToday => {

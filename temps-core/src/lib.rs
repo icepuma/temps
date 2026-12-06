@@ -536,6 +536,23 @@ pub enum WeekdayModifier {
     /// The unmodified occurrence (the coming one, today included) plus this
     /// many weeks (e.g. German "Freitag in 2 Wochen" = `InWeeks(2)`).
     InWeeks(u8),
+    /// The occurrence within the Monday-to-Sunday week before last, i.e. the
+    /// [`This`](WeekdayModifier::This) occurrence minus fourteen days (e.g.
+    /// German "vorletzte Woche Freitag").
+    WeekBeforeLast,
+    /// The occurrence within the Monday-to-Sunday week this many weeks
+    /// ahead, i.e. the [`This`](WeekdayModifier::This) occurrence plus seven
+    /// days that many times (e.g. German "in 3 Wochen am Freitag" =
+    /// `WeeksAhead(3)`; one and two weeks are
+    /// [`NextWeek`](WeekdayModifier::NextWeek) and
+    /// [`WeekAfterNext`](WeekdayModifier::WeekAfterNext)).
+    WeeksAhead(u8),
+    /// The [`Next`](WeekdayModifier::Next) occurrence counted from the day
+    /// after the current night: said before 04:00 local time, today counts
+    /// too. German "Freitagnacht um 2 Uhr" is Saturday 02:00 with this
+    /// modifier, so said at Saturday 01:30 it is 30 minutes away rather than
+    /// a week.
+    AfterNight,
 }
 
 /// AM/PM indicator for 12-hour time format.
@@ -884,6 +901,21 @@ pub mod time_utils {
         }
     }
 
+    /// The modifier [`calculate_weekday_offset`] should count with, given
+    /// whether the local time is `before_dawn` (before 04:00):
+    /// [`WeekdayModifier::AfterNight`] then counts today too, so it is no
+    /// modifier; anything else is unchanged.
+    #[must_use]
+    pub fn after_night(
+        modifier: Option<WeekdayModifier>,
+        before_dawn: bool,
+    ) -> Option<WeekdayModifier> {
+        match modifier {
+            Some(WeekdayModifier::AfterNight) if before_dawn => None,
+            other => other,
+        }
+    }
+
     /// Calculate the day offset for weekday calculations
     ///
     /// Returns the number of days to add/subtract to reach the target weekday
@@ -950,6 +982,15 @@ pub mod time_utils {
                     Some(WeekdayModifier::Last),
                 ) - 7
             }
+            Some(WeekdayModifier::WeekBeforeLast) => days_diff - 14,
+            Some(WeekdayModifier::WeeksAhead(weeks)) => days_diff + 7 * i64::from(weeks),
+            // The hour is the backend's to check (before 04:00 it passes no
+            // modifier instead); on its own this is the next occurrence.
+            Some(WeekdayModifier::AfterNight) => calculate_weekday_offset(
+                current_day_offset,
+                target_day_offset,
+                Some(WeekdayModifier::Next),
+            ),
             Some(WeekdayModifier::InWeeks(weeks)) => {
                 calculate_weekday_offset(current_day_offset, target_day_offset, None)
                     + 7 * i64::from(weeks)
@@ -1888,10 +1929,18 @@ pub mod language {
 ///   minutes, "in anderthalb Stunden 10 Minuten" 100, "in anderthalb Tagen
 ///   und 3 Stunden" 1 day and 15 hours. Years and months add up to months,
 ///   weeks and days to days ("in einem Jahr und 6 Monaten" is 18 months). The
-///   second amount is less than one of the first unit and neither is zero:
-///   "in 2 Stunden und 90 Minuten" is rejected with a hint naming "in 3
-///   Stunden und 30 Minuten". "in einem Vierteljahr" is 3 months, "in einem
-///   Dreivierteljahr" 9; an amount without "in"/"vor" ("5 Minuten") is
+///   second amount is a whole number ("in 2 Stunden und 30,5 Minuten" is
+///   rejected), less than one of the first unit, and neither is zero: "in 2
+///   Stunden und 90 Minuten" is rejected with a hint naming "in 3 Stunden und
+///   30 Minuten", and so is a fraction whose sum makes a whole unit ("in
+///   einer halben Stunde und 30 Minuten": write "in 1 Stunde"). Where months
+///   or years have no exact length, a second part of 28 days or 4 weeks after
+///   "Monat", or of 365 days or 52 weeks after "Jahr", is rejected ("in einem
+///   Monat und 3 Tagen" is fine). Amounts compare after conversion: "in einem
+///   Vierteljahr und 2 Monaten" is 5 months, "in einer Stunde und einer
+///   Viertelstunde" 75 minutes. "in einem Vierteljahr" (or "einem viertel
+///   Jahr") is 3 months, "in einem Dreivierteljahr" ("einem dreiviertel
+///   Jahr") 9; an amount without "in"/"vor" ("5 Minuten") is
 ///   rejected with a hint. "in ein paar Minuten", "vor ein
 ///   paar Tagen" are two, like English "a couple of"; "in einer viertel
 ///   Stunde" and "in einer dreiviertel Stunde" (Duden's two-word spelling)
@@ -1911,10 +1960,18 @@ pub mod language {
 ///   dieser Woche" ([`WeekdayModifier::This`]: this Monday-to-Sunday week's,
 ///   perhaps past), "übernächste Woche Freitag", "Freitag in einer Woche",
 ///   "Freitag in 2 Wochen" (the coming Friday plus that many weeks,
-///   [`WeekdayModifier::InWeeks`]), "heute in einer Woche", "heute vor einer
+///   [`WeekdayModifier::InWeeks`]), "in einer Woche am Freitag" and "in 2
+///   Wochen am Freitag" (the Friday of next week and of the week after,
+///   counting weeks from Monday; from 3 weeks on
+///   [`WeekdayModifier::WeeksAhead`]), "vorletzte Woche Freitag", "Freitag
+///   vorletzter Woche" ([`WeekdayModifier::WeekBeforeLast`]), "heute in einer Woche", "heute vor einer
 ///   Woche". `Nacht` is feminine, so its compounds take "nächste
 ///   Freitagnacht", "diese Freitagnacht", "in der Freitagnacht" ("nächsten
-///   Freitagnacht" and "am Freitagnacht" are rejected with a hint). A bare
+///   Freitagnacht" and "am Freitagnacht", also after a week, are rejected
+///   with a hint). Without a week, "Freitagnacht", "diese Freitagnacht" and
+///   "in der Freitagnacht" are the night still running or the next one
+///   ([`WeekdayModifier::AfterNight`]): at Saturday 01:30 "Freitagnacht um
+///   2" is today 02:00, from Saturday 04:00 next week's. A bare
 ///   weekday, "diesen" and
 ///   "dieser" mean its next occurrence, today included. "nächsten",
 ///   "nächster" and "kommenden" mean the next occurrence after today, so on a
@@ -1969,8 +2026,9 @@ pub mod language {
 ///   rejected), with a time: "15.03.2024 um 14 Uhr", "am 15. März 2024 um
 ///   14:30", "15.03.2024 14:30", "15.03.2024, 14:30". A weekday with a comma
 ///   may come first and must match: "Freitag, 15.03.2024", in letters
-///   "Freitag, den 15. März 2024", "am Freitag, dem 15.03.2024", "am
-///   Freitag, den 15.03.2024", "am Freitag, 15.03.2024" (on "Montag,
+///   "Freitag, den 15. März 2024", "Freitag, der 15. März 2024", "am
+///   Freitag, dem 15.03.2024", "am Freitag, den 15.03.2024", "am Freitag,
+///   15.03.2024" (on "Montag,
 ///   15.03.2024" the hint names the real
 ///   weekday; a modifier or a weekday compound before a date is rejected).
 ///   After a month name the year has four digits ("15. März 24" is rejected
@@ -1978,7 +2036,9 @@ pub mod language {
 ///   are rejected with a hint). A date with "um 12 Uhr nachts" is rejected as
 ///   ambiguous. A date with a time has no
 ///   zone and resolves in the local zone; the time is read as after "morgen"
-///   (below), on that calendar date. Without a year, "am 1. März", "15.03.",
+///   (below), on that calendar date. A part-of-day adverb takes its default
+///   hour: "am 15. März abends" (18:00), "15.03.2024 morgens" (08:00).
+///   Without a year, "am 1. März", "15.03.",
 ///   "am ersten März", "am 1. März um 14 Uhr" are a
 ///   [`TimeExpression::YearlessDate`], the date's next occurrence; it takes
 ///   no weekday
@@ -2030,6 +2090,11 @@ pub mod language {
 ///   weekday it is rejected, with a hint to write e.g. "Dienstag um 0 Uhr"
 /// - Vague: "später" (in two hours), "später am Tag"; "heute später" is a
 ///   calque and is rejected
+/// - Case: nouns keep their capital (an "Abend", a "März"); function words
+///   ("in", "vor", "um", "am", "und", "den", "halb", "heute", "nächste", …)
+///   are lower-case except as the first word of the input, so "Um 8" and
+///   "Nächsten Freitag" parse but "morgen UM 8" and "Freitag In 2 Wochen" are
+///   rejected with a hint to write the lower-case word
 ///
 /// ## ISO 8601 (both languages)
 /// - "2024-01-15"

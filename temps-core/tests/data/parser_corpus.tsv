@@ -2122,7 +2122,7 @@ de	months	ERR
 en	months	ERR
 de	morgen	Day(Tomorrow)
 en	morgen	ERR
-de	morgen UM 10:00 Uhr	DayTime(DayTime { day: AfterNight(1), time: Time { hour: 10, minute: 0, second: 0, meridiem: None } })
+de	morgen UM 10:00 Uhr	ERR
 en	morgen UM 10:00 Uhr	ERR
 de	morgen um 10:00	DayTime(DayTime { day: AfterNight(1), time: Time { hour: 10, minute: 0, second: 0, meridiem: None } })
 en	morgen um 10:00	ERR

@@ -945,6 +945,11 @@ fn berlin_suite() {
     run_zone_suite("Europe/Berlin", "zone_pinned::berlin");
 }
 
+#[test]
+fn azores_suite() {
+    run_zone_suite("Atlantic/Azores", "zone_pinned::azores");
+}
+
 /// Tests that only make sense in a specific time zone.
 ///
 /// Each is `#[ignore]`d because it needs `TZ` set for the whole process; the
@@ -1919,5 +1924,63 @@ mod zone_pinned {
             resolve(&leap_day, "in einem Jahr und 6 Monaten", Language::German),
             resolve(&leap_day, "in 18 Monaten", Language::German)
         );
+    }
+
+    /// German round 9, as in the jiff backend: a weekday night said during
+    /// it, counted and before-last weeks.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_round_nine_resolves_like_jiff() {
+        for ((day, utc_hour, utc_minute), input, expected) in [
+            // Saturday 2026-12-05 01:30 CET, then 05:00 CET.
+            ((5, 0, 30), "Freitagnacht um 2", civil(2026, 12, 5, 2, 0)),
+            (
+                (5, 0, 30),
+                "in der Freitagnacht um 2",
+                civil(2026, 12, 5, 2, 0),
+            ),
+            ((5, 4, 0), "Freitagnacht um 2", civil(2026, 12, 12, 2, 0)),
+            // Sunday 2026-12-06 10:00 CET.
+            (
+                (6, 9, 0),
+                "in 2 Wochen am Freitag",
+                civil(2026, 12, 18, 0, 0),
+            ),
+            (
+                (6, 9, 0),
+                "in 3 Wochen am Freitag",
+                civil(2026, 12, 25, 0, 0),
+            ),
+            (
+                (6, 9, 0),
+                "vorletzte Woche Freitag",
+                civil(2026, 11, 20, 0, 0),
+            ),
+            ((6, 9, 0), "am 15. März abends", civil(2027, 3, 15, 18, 0)),
+        ] {
+            let provider = ChronoProvider::at(instant_at_utc(2026, 12, day, utc_hour, utc_minute));
+            let resolved = resolve(&provider, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?}");
+        }
+    }
+
+    // --- Atlantic/Azores: fall back 2026-10-25 01:00 +00:00 to 00:00 -01:00 ---
+
+    /// The fold repeats 00:00-00:59; an explicit day's midnight stays at its
+    /// first pass rather than moving to the second.
+    #[test]
+    #[ignore = "requires TZ=Atlantic/Azores; run via azores_suite"]
+    fn azores_an_explicit_midnight_in_the_fold_is_not_moved() {
+        let provider = ChronoProvider::at(instant_at_utc(2026, 10, 25, 0, 30));
+        for (input, language) in [
+            ("heute um 0 Uhr", Language::German),
+            ("gestern um Mitternacht", Language::German),
+            ("Sonntag um 0 Uhr", Language::German),
+            ("today at midnight", Language::English),
+            ("today at 12 am", Language::English),
+        ] {
+            let resolved = resolve(&provider, input, language);
+            assert_eq!(resolved, instant_at_utc(2026, 10, 25, 0, 0), "{input:?}");
+        }
     }
 }
