@@ -34,17 +34,15 @@
 //! a zone's rules; with a fixed offset there are no skipped or repeated wall
 //! times, so every wall time names exactly one instant.
 //!
-//! When the system's local offset cannot be determined, the unpinned provider
-//! falls back to UTC. On Unix, `time` refuses to read the local offset while
-//! the process may have more than one thread (see
-//! [`time::UtcOffset::local_offset_at`]), so multi-threaded programs get UTC
-//! unless they pin the clock themselves:
+//! The unpinned provider reads the system's local offset each time it reads
+//! the clock, and falls back to UTC when the platform cannot report one
+//! ([`time::UtcOffset::local_offset_at`]). To choose the offset yourself, or
+//! to get reproducible results, pin the clock:
 //!
 //! ```
 //! use temps_time::TimeProvider;
 //! use time::OffsetDateTime;
 //!
-//! // Determine the offset once, early in `main`, then pin providers to it.
 //! let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
 //! let provider = TimeProvider::at(now);
 //! ```
@@ -64,7 +62,9 @@
 //! - `ParseError`: Invalid input that cannot be parsed
 //! - `OutOfRange`: A result whose local date falls outside `time`'s years
 //!   `-9999..=9999` (`tomorrow` on 9999-12-31), or whose instant does once an
-//!   absolute expression's own offset is converted to the provider's
+//!   absolute expression's own offset is converted to the provider's. If any
+//!   crate in the build enables `time`'s `large-dates` feature, the range
+//!   widens to `-999999..=999999` and these limits move with it
 //! - `ArithmeticOverflow`: A relative amount longer than `time`'s whole range,
 //!   so it fails from any instant (`in 20000 years`); its `operation` is
 //!   [`ERR_AMOUNT_OUT_OF_RANGE`]
@@ -329,6 +329,11 @@ impl TimeParser for TimeProvider {
                         abs.second.unwrap_or(0),
                     )
                 };
+                // The parser caps this field; a hand-built value past it is not a
+                // nanosecond of this second, with or without an hour.
+                if abs.nanosecond.is_some_and(|ns| ns > 999_999_999) {
+                    return Err(invalid());
+                }
                 let Some(hour) = abs.hour else {
                     // A minute without an hour is not a time we can honour; say so
                     // rather than silently falling through to midnight.

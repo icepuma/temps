@@ -61,9 +61,8 @@ temps = { version = "6", features = ["chrono"] }
 All three accept the same expressions and report the same errors.
 
 - **`time`** has no time zone database: results keep the clock's current UTC offset, so a
-  daylight-saving change between now and the result is not applied. When the local offset
-  cannot be determined (on Unix, whenever the program may be multi-threaded), it falls back
-  to UTC; pin the clock with `TimeProvider::at` to choose the offset yourself.
+  daylight-saving change between now and the result is not applied. When the platform cannot report the local
+  offset it falls back to UTC; pin the clock with `TimeProvider::at` to choose the offset yourself.
 - **`chrono` is unmaintained.** RustSec advisory
   [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) (November 2026)
   covers every chrono release, so `cargo audit` and `cargo deny` flag it. The backend stays

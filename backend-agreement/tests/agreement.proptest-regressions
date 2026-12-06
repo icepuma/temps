@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 8769a6720a1e22edcfe834276962e6245a265d03b4eef8954a4caaa18c9d0d1b # shrinks to clock = 1969-12-31T23:59:59.000000001Z
+cc 3b65c110c188c69c550a86a8569b03ced971354ba69ad6384b79c4f00d95418f # shrinks to clock = 1942-05-08T02:59:59Z
+cc 7bdbaae87ec465fd18ff6cc2168122493bb9f7dcface7d37e05b8d7cc83ecf51 # shrinks to clock = 2067-11-30T23:00:00Z, quarters = 20
+cc 4b45993320ef6fc7b2da6898ee51a65f53943194cd5e9ef12caa39db85431946 # shrinks to clock = 2062-09-30T00:00:00Z
+cc 47c399d11d7fb0d066c3cec0628271bb01dd900524ccfff76843497ac6d7d439 # shrinks to clock = 1941-10-08T17:29:59Z

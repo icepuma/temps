@@ -1,0 +1,19 @@
+[package]
+name = "temps-backend-agreement"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Checks that the temps backends resolve expressions alike (not published)"
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+# Unpublished, so it can depend on every backend without the exact-version sibling pins that
+# would make `cargo publish` order matter (see temps-testhelpers in release-plz.yml).
+[dev-dependencies]
+temps = { path = "../temps", features = ["chrono", "jiff", "time"] }
+chrono = "0.4.34"
+jiff = "1.1.0"
+time = "0.3.37"
+proptest = { version = "1.0.0", default-features = false, features = ["std"] }

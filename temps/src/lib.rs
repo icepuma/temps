@@ -175,7 +175,7 @@ pub mod jiff {
 ///
 /// The `time` crate has no time zone database, so results carry a fixed UTC
 /// offset: the pinned clock's, or the system's current local offset (UTC when
-/// it cannot be determined, which on Unix includes multi-threaded programs).
+/// the platform cannot report it).
 /// Daylight-saving changes between now and the result are not applied. Use
 /// `jiff` when results must follow a zone's rules.
 ///
