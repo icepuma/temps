@@ -92,7 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 **Relative times**:
 - English: `in 5 minutes`, `2 hours ago`
-- German: `in 5 Minuten`, `vor 2 Stunden`
+- German: `in 5 Minuten`, `vor 2 Stunden`, `in einer halben Stunde`, `vor anderthalb Tagen`, `in einer Viertelstunde`
 
 **Day references**:
 - English: `today`, `yesterday`, `tomorrow`
@@ -106,7 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 **Time formats**:
 - English: `3:30 pm`, `10:15 am`, `14:30`
-- German: `14:30`, `9:45 Uhr`, `15 Uhr`, `Mittag`, `halb vier` (3:30), `Viertel nach drei`
+- German: `14:30`, `9:45 Uhr`, `15 Uhr`, `Mittag`, `halb vier` (3:30), `Viertel nach drei`, `viertel acht` (7:15), `dreiviertel vier` (3:45)
 
 **Combined day and time**:
 - English: `tomorrow at 3:30 pm`, `next monday at 9:00 am`

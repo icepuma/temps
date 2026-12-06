@@ -358,6 +358,10 @@ fn a_miscased_part_of_day_names_the_capitalised_noun() {
         ("heute abend", "Abend"),
         ("mitternacht", "Mitternacht"),
         ("sonnabend", "Sonnabend"),
+        // Lower-case `viertel` is the regional `viertel acht`; before
+        // `nach`/`vor` it is the noun.
+        ("viertel nach drei", "Viertel"),
+        ("morgen um viertel vor vier", "Viertel"),
     ] {
         match parse(input, Language::German) {
             Err(temps_core::TempsError::ParseError { message, .. }) => assert!(
@@ -373,5 +377,143 @@ fn a_miscased_part_of_day_names_the_capitalised_noun() {
 fn the_english_parser_does_not_learn_the_clock_words() {
     for input in ["15 Uhr", "halb vier", "später", "Mittag", "Sonnabend"] {
         assert!(parse(input, Language::English).is_err(), "{input:?}");
+    }
+}
+
+// ===== Regional clock times: `viertel acht`, `dreiviertel vier` =====
+
+#[test]
+fn regional_quarter_times_count_towards_the_coming_hour() {
+    for (input, expected) in [
+        ("viertel acht", at(7, 15)),
+        ("Viertel acht", at(7, 15)),
+        ("VIERTEL 8", at(7, 15)),
+        ("viertel 20", at(19, 15)),
+        ("dreiviertel vier", at(3, 45)),
+        ("Dreiviertel 4", at(3, 45)),
+        ("drei viertel vier", at(3, 45)),
+        // Hour 1 and 0 wrap like `halb eins` / `halb 0`.
+        ("viertel 1", at(0, 15)),
+        ("viertel eins", at(0, 15)),
+        ("dreiviertel 1", at(0, 45)),
+        ("viertel 0", at(23, 15)),
+        ("dreiviertel 0", at(23, 45)),
+        // The noun forms keep working beside them.
+        ("Viertel nach drei", at(3, 15)),
+        ("Viertel vor vier", at(3, 45)),
+    ] {
+        assert_eq!(parse_de(input), TimeExpression::Time(expected), "{input:?}");
+    }
+    for (input, expected) in [
+        ("morgen um viertel acht", at(7, 15)),
+        ("heute um dreiviertel 4", at(3, 45)),
+        ("Montag um drei viertel zwölf", at(11, 45)),
+    ] {
+        let TimeExpression::DayTime(DayTime { time, .. }) = parse_de(input) else {
+            panic!("{input:?} must be a day with a time");
+        };
+        assert_eq!(time, expected, "{input:?}");
+    }
+}
+
+#[test]
+fn malformed_regional_quarter_times_are_rejected() {
+    for input in [
+        "viertel 24",
+        "dreiviertel",
+        "viertel",
+        "viertel acht Uhr",
+        "dreiviertel nach drei",
+        "dreiviertel ein",
+        "drei Viertel",
+        "viertel Mittag",
+    ] {
+        assert!(
+            parse(input, Language::German).is_err(),
+            "{input:?} must not parse"
+        );
+    }
+    assert!(parse("viertel acht", Language::English).is_err());
+}
+
+// ===== Fractional relative amounts =====
+//
+// `RelativeTime` carries a whole amount, so a fraction is re-expressed
+// exactly in the next smaller unit.
+
+fn relative(amount: i64, unit: TimeUnit, direction: Direction) -> TimeExpression {
+    TimeExpression::Relative(RelativeTime {
+        amount,
+        unit,
+        direction,
+    })
+}
+
+#[test]
+fn fractional_amounts_become_whole_amounts_of_a_smaller_unit() {
+    use Direction::{Future, Past};
+    use TimeUnit::{Hour, Minute, Month, Second};
+    for (input, expected) in [
+        ("in einer halben Stunde", relative(30, Minute, Future)),
+        ("vor einer halben Stunde", relative(30, Minute, Past)),
+        ("in einer halben Minute", relative(30, Second, Future)),
+        ("in einem halben Tag", relative(12, Hour, Future)),
+        ("vor einem halben Tag", relative(12, Hour, Past)),
+        ("in einer halben Woche", relative(84, Hour, Future)),
+        ("in einem halben Jahr", relative(6, Month, Future)),
+        ("vor einem halben Jahr", relative(6, Month, Past)),
+        ("in einer Viertelstunde", relative(15, Minute, Future)),
+        ("vor einer Viertelstunde", relative(15, Minute, Past)),
+        ("in einer Dreiviertelstunde", relative(45, Minute, Future)),
+        ("vor einer Dreiviertelstunde", relative(45, Minute, Past)),
+        ("in anderthalb Stunden", relative(90, Minute, Future)),
+        ("in eineinhalb Stunden", relative(90, Minute, Future)),
+        ("vor eineinhalb Tagen", relative(36, Hour, Past)),
+        ("in anderthalb Minuten", relative(90, Second, Future)),
+        ("in anderthalb Wochen", relative(252, Hour, Future)),
+        ("in anderthalb Jahren", relative(18, Month, Future)),
+        ("in zweieinhalb Stunden", relative(150, Minute, Future)),
+        ("vor dreieinhalb Wochen", relative(588, Hour, Past)),
+        ("in fünfeinhalb Tagen", relative(132, Hour, Future)),
+        ("in fuenfeinhalb Tagen", relative(132, Hour, Future)),
+        ("in zwölfeinhalb Jahren", relative(150, Month, Future)),
+        // Whole amounts sharing the leading `einer`/`einem` still parse.
+        ("in einer Stunde", relative(1, Hour, Future)),
+        ("vor einem Jahr", relative(1, TimeUnit::Year, Past)),
+    ] {
+        assert_eq!(parse_de(input), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn inexact_or_ungrammatical_fractions_are_rejected() {
+    for input in [
+        // No smaller unit holds half a month or half a second exactly.
+        "in einem halben Monat",
+        "in anderthalb Monaten",
+        "in einer halben Sekunde",
+        "vor anderthalb Sekunden",
+        // `in`/`vor` take the dative, with the article agreeing in gender.
+        "in eine halbe Stunde",
+        "in einem halben Stunde",
+        "in einer halben Tag",
+        "in ein halbes Jahr",
+        "in anderthalb Stunde",
+        "in anderthalb Tage",
+        // Nouns are capitalised, number words are not.
+        "in einer halben stunde",
+        "in einer viertelstunde",
+        "in Anderthalb Stunden",
+        // A fraction needs `in` or `vor`, and decimals are not supported.
+        "einer halben Stunde",
+        "anderthalb Stunden",
+        "in 1,5 Stunden",
+        "in einer halben",
+        "in einer Viertelstunden",
+    ] {
+        assert!(
+            parse(input, Language::German).is_err(),
+            "{input:?} must not parse"
+        );
     }
 }
