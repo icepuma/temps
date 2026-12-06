@@ -258,7 +258,7 @@ fn german_modifiers_parse_whatever_their_case() {
 /// other must accept too, including uppercased umlauts (`ä` -> `Ä`).
 #[test]
 fn german_next_and_last_accept_the_same_cases() {
-    for case in ["NÄCHSTE MO", "nächste Mo", "Nächste MO"] {
+    for case in ["NÄCHSTEN MO", "nächsten Mo", "Nächsten MO"] {
         assert_eq!(
             parse_de(case),
             TimeExpression::Day(DayReference::Weekday {
@@ -268,7 +268,7 @@ fn german_next_and_last_accept_the_same_cases() {
             "mismatch for {case:?}"
         );
     }
-    for case in ["LETZTE MO", "letzte Mo", "Letzte MO"] {
+    for case in ["LETZTEN MO", "letzten Mo", "Letzten MO"] {
         assert_eq!(
             parse_de(case),
             TimeExpression::Day(DayReference::Weekday {
