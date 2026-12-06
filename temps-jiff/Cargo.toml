@@ -10,5 +10,5 @@ readme = "../README.md"
 license.workspace = true
 
 [dependencies]
-temps-core = { path = "../temps-core", version = "=6.0.0" }
+temps-core = { path = "../temps-core", version = "=6.1.0" }
 jiff = "1.1.0"

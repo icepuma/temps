@@ -38,10 +38,10 @@ path = "examples/time_example.rs"
 required-features = ["time"]
 
 [dependencies]
-temps-core = { path = "../temps-core", version = "=6.0.0", optional = true }
-temps-chrono = { path = "../temps-chrono", version = "=6.0.0", optional = true }
-temps-jiff = { path = "../temps-jiff", version = "=6.0.0", optional = true }
-temps-time = { path = "../temps-time", version = "=6.0.0", optional = true }
+temps-core = { path = "../temps-core", version = "=6.1.0", optional = true }
+temps-chrono = { path = "../temps-chrono", version = "=6.1.0", optional = true }
+temps-jiff = { path = "../temps-jiff", version = "=6.1.0", optional = true }
+temps-time = { path = "../temps-time", version = "=6.1.0", optional = true }
 
 [dev-dependencies]
 chrono = "0.4.34"

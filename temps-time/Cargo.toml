@@ -10,5 +10,5 @@ readme = "../README.md"
 license.workspace = true
 
 [dependencies]
-temps-core = { path = "../temps-core", version = "=6.0.0" }
+temps-core = { path = "../temps-core", version = "=6.1.0" }
 time = { version = "0.3.37", features = ["local-offset"] }

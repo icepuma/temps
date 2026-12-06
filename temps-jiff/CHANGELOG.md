@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.1.0](https://github.com/icepuma/temps/compare/temps-jiff-v6.0.0...temps-jiff-v6.1.0) - 2026-12-06
+
+### Added
+
+- add a time crate backend and document chrono as unmaintained
+
+### Fixed
+
+- *(jiff)* report a real date past year 32767 as out of range
+
+### Other
+
+- check all three backends against each other in one crate
+
 ## [6.0.0](https://github.com/icepuma/temps/compare/temps-jiff-v5.0.0...temps-jiff-v6.0.0) - 2026-12-06
 
 ### Added
