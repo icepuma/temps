@@ -619,8 +619,9 @@ fn a_day_reference_can_be_combined_with_a_time() {
 
 // ===== Times of day =====
 
+/// A bare time is its next occurrence: today if not yet passed, else tomorrow.
 #[test]
-fn times_resolve_on_the_pinned_day() {
+fn times_resolve_to_their_next_occurrence() {
     let base = quiet_instant();
     let provider = ChronoProvider::at(base);
 
@@ -637,7 +638,13 @@ fn times_resolve_on_the_pinned_day() {
 
     for (input, hour, minute) in cases {
         let result = resolve(&provider, input, Language::English);
-        assert_eq!(result.date_naive(), base.date_naive(), "{input:?}");
+        let day = if (hour, minute) >= (base.hour(), base.minute()) {
+            base.date_naive()
+        } else {
+            base.date_naive().succ_opt().unwrap()
+        };
+        assert_eq!(result.date_naive(), day, "{input:?}");
+        assert!(result >= base, "{input:?} is in the past");
         assert_eq!(
             (result.hour(), result.minute()),
             (hour, minute),
@@ -824,6 +831,23 @@ fn invalid_programmatic_inputs_are_rejected() {
     ));
 }
 
+#[test]
+fn a_relative_sum_overflows_like_a_single_amount() {
+    let provider = ChronoProvider::at(instant_at_utc(2024, 6, 15, 12, 0));
+    for input in [
+        "in 1000000000000000000,5 Tagen",
+        "in 9223372036854775807 Tagen und 1 Stunde",
+    ] {
+        let error = provider
+            .parse_expression(parse(input, Language::German).unwrap())
+            .unwrap_err();
+        assert!(
+            matches!(error, TempsError::ArithmeticOverflow { .. }),
+            "{input:?}: {error:?}"
+        );
+    }
+}
+
 // ===== Zone-dependent behaviour =====
 //
 // `TZ` is process-wide, so a test that sets it would corrupt every test running
@@ -907,8 +931,23 @@ fn apia_suite() {
 }
 
 #[test]
+fn santiago_suite() {
+    run_zone_suite("America/Santiago", "zone_pinned::santiago");
+}
+
+#[test]
 fn tokyo_suite() {
     run_zone_suite("Asia/Tokyo", "zone_pinned::tokyo");
+}
+
+#[test]
+fn berlin_suite() {
+    run_zone_suite("Europe/Berlin", "zone_pinned::berlin");
+}
+
+#[test]
+fn azores_suite() {
+    run_zone_suite("Atlantic/Azores", "zone_pinned::azores");
 }
 
 /// Tests that only make sense in a specific time zone.
@@ -1052,20 +1091,12 @@ mod zone_pinned {
     }
 
     /// A month or year offset that lands on a wall-clock time the target date
-    /// skips (spring forward) or repeats (fall back) is a
-    /// `DateCalculationError`. chrono's month arithmetic answers `None` for
-    /// such a time just as it does for a result past the end of its range, and
-    /// only the latter is an overflow.
-    ///
-    /// This pins current behaviour, not the desired one. It is the still-open
-    /// round-1 bug-hunt finding #1: month and year arithmetic does not go
-    /// through `resolve_local`, so it does not shift a gap forward or pick the
-    /// earlier instant of a fold the way every other expression does, and the
-    /// jiff backend resolves these same inputs. When that is fixed, this test
-    /// should expect those instants instead.
+    /// skips (spring forward) or repeats (fall back) resolves like every other
+    /// local time, and like the jiff backend: a gap shifts forward by its
+    /// width, a fold takes the earlier instant.
     #[test]
     #[ignore = "requires TZ=America/New_York; run via us_eastern_suite"]
-    fn us_eastern_month_and_year_offsets_into_a_gap_or_fold_are_a_date_calculation_error() {
+    fn us_eastern_month_and_year_offsets_into_a_gap_or_fold_resolve_like_jiff() {
         let gap = civil(2024, 3, 10, 2, 30);
         let fold = civil(2024, 11, 3, 1, 30);
         assert!(instants_at_local(gap).is_empty(), "{gap} should be skipped");
@@ -1082,23 +1113,44 @@ mod zone_pinned {
             ("2024-12-03T01:30:00", "1 month ago", Language::English),
             ("2025-11-03T01:30:00", "vor einem Jahr", Language::German),
         ];
+        // 02:30 skipped -> 03:30 EDT; 01:30 repeated -> the EDT reading.
+        let after_gap = "2024-03-10T07:30:00Z";
+        let fold_first = "2024-11-03T05:30:00Z";
         let cases = into_gap
-            .map(|case| (case, gap))
+            .map(|case| (case, gap, after_gap))
             .into_iter()
-            .chain(into_fold.map(|case| (case, fold)));
+            .chain(into_fold.map(|case| (case, fold, fold_first)));
 
-        for ((from, input, language), target) in cases {
+        for ((from, input, language), target, expected) in cases {
             let from: NaiveDateTime = from.parse().expect("valid civil datetime");
             let provider = ChronoProvider::at(local_instant(from));
             let case = format!("{input:?} from {from}, landing on {target}");
-            match try_resolve(&provider, input, language) {
-                Err(TempsError::DateCalculationError { message, context }) => {
-                    assert_eq!(message, errors::ERR_DATE_CALC_INVALID, "{case}");
-                    assert_eq!(context, None, "{case}");
-                }
-                other => panic!("expected a date calculation error for {case}, got {other:?}"),
-            }
+            let resolved =
+                try_resolve(&provider, input, language).unwrap_or_else(|e| panic!("{case}: {e:?}"));
+            assert_eq!(
+                resolved.with_timezone(&Utc),
+                expected.parse::<DateTime<Utc>>().unwrap(),
+                "{case}"
+            );
         }
+    }
+
+    /// The wall time that ends a fold (02:00 on a fall-back night) happens
+    /// once, under the new offset. chrono also offers a candidate under the
+    /// old offset, an hour earlier, which the zone never shows.
+    #[test]
+    #[ignore = "requires TZ=America/New_York; run via us_eastern_suite"]
+    fn us_eastern_the_end_of_a_fold_is_not_read_under_the_old_offset() {
+        let expected = "2024-11-03T07:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        let provider = ChronoProvider::at(instant_at_utc(2024, 11, 3, 5, 0));
+        for input in ["02:00", "2024-11-03T02:00:00"] {
+            let resolved = resolve(&provider, input, Language::English);
+            assert_eq!(resolved.with_timezone(&Utc), expected, "{input:?}");
+        }
+        // 2024-11-02 02:00 EDT + 1 day
+        let provider = ChronoProvider::at(instant_at_utc(2024, 11, 2, 6, 0));
+        let resolved = resolve(&provider, "in 1 day", Language::English);
+        assert_eq!(resolved.with_timezone(&Utc), expected);
     }
 
     /// West of UTC, chrono's last date ends in UTC before it ends on the wall
@@ -1611,5 +1663,324 @@ mod zone_pinned {
         let result = resolve(&provider, "later today", Language::English);
         assert_eq!(result.naive_local(), NaiveDateTime::MAX);
         assert!(result > base);
+    }
+
+    // --- America/Santiago: fall back at midnight, 2024-04-07 00:00 -03 -> 2024-04-06 23:00 -04 ---
+
+    /// Midnight that ends the fold happens once, at 00:00 -04:00. chrono also
+    /// offers 00:00 -03:00, which is still 23:00 on April 6 locally.
+    #[test]
+    #[ignore = "requires TZ=America/Santiago; run via santiago_suite"]
+    fn santiago_midnight_after_a_midnight_fold_is_the_real_one() {
+        let midnight = "2024-04-07T04:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        let provider = ChronoProvider::at(instant_at_utc(2024, 4, 6, 4, 0));
+        for (input, language) in [
+            ("tomorrow", Language::English),
+            ("next sunday", Language::English),
+            ("07/04/2024", Language::English),
+            ("morgen", Language::German),
+        ] {
+            let resolved = resolve(&provider, input, language);
+            assert_eq!(resolved.with_timezone(&Utc), midnight, "{input:?}");
+        }
+
+        // 23:30 -04:00, the second pass through the last hour of April 6.
+        let provider = ChronoProvider::at(instant_at_utc(2024, 4, 7, 3, 30));
+        let resolved = resolve(&provider, "later today", Language::English);
+        assert_eq!(
+            resolved.with_timezone(&Utc),
+            midnight - TimeDelta::nanoseconds(1)
+        );
+    }
+
+    // --- Europe/Berlin: spring forward 2024-03-31 02:00, fall back 2024-10-27 03:00 ---
+
+    /// A fraction of a day keeps its whole days on the calendar, and only the
+    /// rest is elapsed time: across the spring-forward night `in 2,5 Tagen`
+    /// is 12 wall-clock hours after `in 2 Tagen`, where 60 elapsed hours
+    /// would be 13.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_fractional_days_keep_calendar_days_across_a_transition() {
+        // 12:00 local, CET (+01:00) and CEST (+02:00) respectively.
+        let spring = instant_at_utc(2024, 3, 30, 11, 0);
+        let autumn = instant_at_utc(2024, 10, 26, 10, 0);
+        let after_spring = instant_at_utc(2024, 4, 1, 10, 0);
+        assert_eq!(spring.hour(), 12, "expected 12:00 local in Europe/Berlin");
+        for (now, input, expected) in [
+            (spring, "in 2 Tagen", civil(2024, 4, 1, 12, 0)),
+            (spring, "in 2,5 Tagen", civil(2024, 4, 2, 0, 0)),
+            (spring, "in anderthalb Tagen", civil(2024, 4, 1, 0, 0)),
+            (spring, "in 1,5 Wochen", civil(2024, 4, 10, 0, 0)),
+            (spring, "in einer halben Woche", civil(2024, 4, 3, 0, 0)),
+            (autumn, "in 2,5 Tagen", civil(2024, 10, 29, 0, 0)),
+            (after_spring, "vor 2,5 Tagen", civil(2024, 3, 30, 0, 0)),
+            (spring, "in 2 Tagen und 12 Stunden", civil(2024, 4, 2, 0, 0)),
+            // Hours stay elapsed time.
+            (spring, "in 36 Stunden", civil(2024, 4, 1, 1, 0)),
+        ] {
+            let resolved = resolve(&ChronoProvider::at(now), input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?} from {now}");
+        }
+    }
+
+    /// The German clock forms resolve the same way as in the jiff backend.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_twelve_hour_times_and_parts_of_the_day() {
+        // Sunday 2026-12-06, 10:00 CET.
+        let now = instant_at_utc(2026, 12, 6, 9, 0);
+        let provider = ChronoProvider::at(now);
+        for (input, expected) in [
+            ("halb acht", civil(2026, 12, 6, 19, 30)),
+            ("halb eins", civil(2026, 12, 6, 12, 30)),
+            ("Viertel nach zwölf", civil(2026, 12, 6, 12, 15)),
+            ("morgen um halb vier", civil(2026, 12, 7, 15, 30)),
+            ("Freitagabend um 8 Uhr", civil(2026, 12, 11, 20, 0)),
+            ("Freitagnacht um 2 Uhr", civil(2026, 12, 12, 2, 0)),
+            ("heute Nacht um 1 Uhr", civil(2026, 12, 7, 1, 0)),
+            ("heute um Mitternacht", civil(2026, 12, 7, 0, 0)),
+            ("um 2 Uhr nachts", civil(2026, 12, 7, 2, 0)),
+        ] {
+            let resolved = resolve(&provider, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?}");
+        }
+        // 23:00: the next half past twelve is 00:30.
+        let late = ChronoProvider::at(instant_at_utc(2026, 12, 6, 22, 0));
+        assert_eq!(
+            resolve(&late, "halb eins", Language::German).naive_local(),
+            civil(2026, 12, 7, 0, 30)
+        );
+        // `heute` never leaves today: at 23:00 both 7:30s have passed.
+        assert_eq!(
+            resolve(&late, "heute um halb acht", Language::German).naive_local(),
+            civil(2026, 12, 6, 19, 30)
+        );
+        let early = ChronoProvider::at(instant_at_utc(2026, 12, 6, 5, 0));
+        assert_eq!(
+            resolve(&early, "heute um halb acht", Language::German).naive_local(),
+            civil(2026, 12, 6, 7, 30)
+        );
+        // 00:30: `heute Nacht um 1 Uhr` is half an hour away, not tomorrow night.
+        let after_midnight = ChronoProvider::at(instant_at_utc(2026, 12, 5, 23, 30));
+        assert_eq!(
+            resolve(&after_midnight, "heute Nacht um 1 Uhr", Language::German).naive_local(),
+            civil(2026, 12, 6, 1, 0)
+        );
+        // The second 02:15 of the fall-back night (01:15 UTC): the second 02:30 is ahead.
+        let fold = ChronoProvider::at(instant_at_utc(2026, 10, 25, 1, 15));
+        for input in ["um 2:30", "halb drei", "heute um halb drei"] {
+            let resolved = resolve(&fold, input, Language::German);
+            assert_eq!(resolved, instant_at_utc(2026, 10, 25, 1, 30), "{input:?}");
+        }
+    }
+
+    /// German round 6, as in the jiff backend: a skipped wall time counts as
+    /// passed by its wall time, `morgen` before dawn is the coming morning,
+    /// `heute in einer Woche`, `übernächsten` and dates without a year.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_round_six_resolves_like_jiff() {
+        // 2026-03-29 springs forward at 02:00 CET. 03:10 CEST is 01:10 UTC.
+        let after_gap = ChronoProvider::at(instant_at_utc(2026, 3, 29, 1, 10));
+        for (input, expected) in [
+            ("halb drei", civil(2026, 3, 29, 14, 30)),
+            ("um 2:30", civil(2026, 3, 30, 2, 30)),
+            ("heute um halb drei", civil(2026, 3, 29, 14, 30)),
+        ] {
+            let resolved = resolve(&after_gap, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?} at 03:10");
+        }
+        // 01:50 CET (00:50 UTC): the skipped 02:30 is ahead, shifted to 03:30.
+        let before_gap = ChronoProvider::at(instant_at_utc(2026, 3, 29, 0, 50));
+        assert_eq!(
+            resolve(&before_gap, "um 2:30", Language::German).naive_local(),
+            civil(2026, 3, 29, 3, 30)
+        );
+
+        // Sunday 2026-12-06, 01:30 CET (00:30 UTC).
+        let night = ChronoProvider::at(instant_at_utc(2026, 12, 6, 0, 30));
+        for (input, expected) in [
+            ("morgen früh", civil(2026, 12, 6, 8, 0)),
+            ("morgen um 7 Uhr", civil(2026, 12, 6, 7, 0)),
+            ("morgen", civil(2026, 12, 7, 0, 0)),
+            ("morgen um 2 Uhr", civil(2026, 12, 7, 2, 0)),
+        ] {
+            let resolved = resolve(&night, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?} at 01:30");
+        }
+
+        // Sunday 2026-12-06, 10:00 CET.
+        let sunday = ChronoProvider::at(instant_at_utc(2026, 12, 6, 9, 0));
+        for (input, expected) in [
+            ("morgen früh", civil(2026, 12, 7, 8, 0)),
+            ("übernächsten Montag", civil(2026, 12, 14, 0, 0)),
+            ("Freitag nächste Woche", civil(2026, 12, 11, 0, 0)),
+            ("heute in einer Woche", civil(2026, 12, 13, 0, 0)),
+            (
+                "morgen in einer Woche um 15 Uhr",
+                civil(2026, 12, 14, 15, 0),
+            ),
+            ("am 1. März", civil(2027, 3, 1, 0, 0)),
+            ("am 6. Dezember", civil(2026, 12, 6, 0, 0)),
+            ("6.12. um 11 Uhr", civil(2026, 12, 6, 11, 0)),
+            ("6.12. um 9 Uhr", civil(2027, 12, 6, 9, 0)),
+            ("am 29. Februar", civil(2028, 2, 29, 0, 0)),
+        ] {
+            let resolved = resolve(&sunday, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?}");
+        }
+        // Past chrono's range: an error, not a panic.
+        let expression = parse("heute in 2000000000 Tagen", Language::German).unwrap();
+        assert!(sunday.parse_expression(expression).is_err());
+    }
+
+    /// German round 7, as in the jiff backend: a date today takes the second
+    /// pass of a fold, `morgen` before dawn keeps its night together, and the
+    /// week modifiers.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_round_seven_resolves_like_jiff() {
+        // 2026-10-25 falls back at 03:00 CEST. 02:45 CEST (first pass) is 00:45 UTC;
+        // the second 02:30 (CET) is 01:30 UTC.
+        let fold = ChronoProvider::at(instant_at_utc(2026, 10, 25, 0, 45));
+        for input in ["am 25. Oktober um 2:30", "25.10. 02:30"] {
+            let resolved = resolve(&fold, input, Language::German);
+            assert_eq!(resolved, instant_at_utc(2026, 10, 25, 1, 30), "{input:?}");
+        }
+
+        // Sunday 2026-12-06, 01:30 CET (00:30 UTC).
+        let night = ChronoProvider::at(instant_at_utc(2026, 12, 6, 0, 30));
+        for (input, expected) in [
+            ("morgen Nacht um 1 Uhr", civil(2026, 12, 7, 1, 0)),
+            ("morgen um Mitternacht", civil(2026, 12, 7, 0, 0)),
+            ("morgen in einer Woche um 8 Uhr", civil(2026, 12, 13, 8, 0)),
+        ] {
+            let resolved = resolve(&night, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?} at 01:30");
+        }
+
+        // Wednesday 2026-12-09, 10:00 CET.
+        let wednesday = ChronoProvider::at(instant_at_utc(2026, 12, 9, 9, 0));
+        for (input, expected) in [
+            ("letzte Woche Freitag", civil(2026, 12, 4, 0, 0)),
+            ("übernächste Woche Freitag", civil(2026, 12, 25, 0, 0)),
+            ("heute vor einer Woche", civil(2026, 12, 2, 0, 0)),
+        ] {
+            let resolved = resolve(&wednesday, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?}");
+        }
+        // A count of days past chrono's range is an overflow.
+        let expression = parse("heute in 2147483647 Tagen", Language::German).unwrap();
+        assert!(matches!(
+            wednesday.parse_expression(expression),
+            Err(TempsError::ArithmeticOverflow { .. })
+        ));
+    }
+
+    /// German round 8, as in the jiff backend: a time on today takes the
+    /// second pass of a fold, `übermorgen` before dawn counts from the night,
+    /// the new week forms, and sums that merge into one unit.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_round_eight_resolves_like_jiff() {
+        // 02:45 CEST on 2026-10-25 (00:45 UTC); the second 02:30 is 01:30 UTC.
+        let fold = ChronoProvider::at(instant_at_utc(2026, 10, 25, 0, 45));
+        for input in ["heute um 2:30", "heute um halb drei", "um 2:30"] {
+            let resolved = resolve(&fold, input, Language::German);
+            assert_eq!(resolved, instant_at_utc(2026, 10, 25, 1, 30), "{input:?}");
+        }
+        // Not passed yet: the first pass, 02:50 CEST.
+        let resolved = resolve(&fold, "heute um 2:50", Language::German);
+        assert_eq!(resolved, instant_at_utc(2026, 10, 25, 0, 50));
+
+        // Sunday 2026-12-06, 01:30 CET (00:30 UTC).
+        let night = ChronoProvider::at(instant_at_utc(2026, 12, 6, 0, 30));
+        for (input, expected) in [
+            ("übermorgen früh", civil(2026, 12, 7, 8, 0)),
+            ("übermorgen Nacht um 1 Uhr", civil(2026, 12, 8, 1, 0)),
+            ("übermorgen um 2 Uhr", civil(2026, 12, 8, 2, 0)),
+            ("morgen in 2 Tagen um 8 Uhr", civil(2026, 12, 8, 8, 0)),
+        ] {
+            let resolved = resolve(&night, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?} at 01:30");
+        }
+
+        // Wednesday 2026-12-09, 10:00 CET.
+        let wednesday = ChronoProvider::at(instant_at_utc(2026, 12, 9, 9, 0));
+        for (input, expected) in [
+            ("Montag dieser Woche", civil(2026, 12, 7, 0, 0)),
+            ("vorletzten Freitag", civil(2026, 11, 27, 0, 0)),
+            ("Freitag in 2 Wochen", civil(2026, 12, 25, 0, 0)),
+            ("nächste Woche Freitagnacht um 2", civil(2026, 12, 19, 2, 0)),
+            ("in 2,5 Tagen und 30 Minuten", civil(2026, 12, 11, 22, 30)),
+        ] {
+            let resolved = resolve(&wednesday, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?}");
+        }
+        // A year and months clamp once, like the single-unit form.
+        let leap_day = ChronoProvider::at(instant_at_utc(2028, 2, 29, 9, 0));
+        assert_eq!(
+            resolve(&leap_day, "in einem Jahr und 6 Monaten", Language::German),
+            resolve(&leap_day, "in 18 Monaten", Language::German)
+        );
+    }
+
+    /// German round 9, as in the jiff backend: a weekday night said during
+    /// it, counted and before-last weeks.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_round_nine_resolves_like_jiff() {
+        for ((day, utc_hour, utc_minute), input, expected) in [
+            // Saturday 2026-12-05 01:30 CET, then 05:00 CET.
+            ((5, 0, 30), "Freitagnacht um 2", civil(2026, 12, 5, 2, 0)),
+            (
+                (5, 0, 30),
+                "in der Freitagnacht um 2",
+                civil(2026, 12, 5, 2, 0),
+            ),
+            ((5, 4, 0), "Freitagnacht um 2", civil(2026, 12, 12, 2, 0)),
+            // Sunday 2026-12-06 10:00 CET.
+            (
+                (6, 9, 0),
+                "in 2 Wochen am Freitag",
+                civil(2026, 12, 18, 0, 0),
+            ),
+            (
+                (6, 9, 0),
+                "in 3 Wochen am Freitag",
+                civil(2026, 12, 25, 0, 0),
+            ),
+            (
+                (6, 9, 0),
+                "vorletzte Woche Freitag",
+                civil(2026, 11, 20, 0, 0),
+            ),
+            ((6, 9, 0), "am 15. März abends", civil(2027, 3, 15, 18, 0)),
+        ] {
+            let provider = ChronoProvider::at(instant_at_utc(2026, 12, day, utc_hour, utc_minute));
+            let resolved = resolve(&provider, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?}");
+        }
+    }
+
+    // --- Atlantic/Azores: fall back 2026-10-25 01:00 +00:00 to 00:00 -01:00 ---
+
+    /// The fold repeats 00:00-00:59; an explicit day's midnight stays at its
+    /// first pass rather than moving to the second.
+    #[test]
+    #[ignore = "requires TZ=Atlantic/Azores; run via azores_suite"]
+    fn azores_an_explicit_midnight_in_the_fold_is_not_moved() {
+        let provider = ChronoProvider::at(instant_at_utc(2026, 10, 25, 0, 30));
+        for (input, language) in [
+            ("heute um 0 Uhr", Language::German),
+            ("gestern um Mitternacht", Language::German),
+            ("Sonntag um 0 Uhr", Language::German),
+            ("today at midnight", Language::English),
+            ("today at 12 am", Language::English),
+        ] {
+            let resolved = resolve(&provider, input, language);
+            assert_eq!(resolved, instant_at_utc(2026, 10, 25, 0, 0), "{input:?}");
+        }
     }
 }

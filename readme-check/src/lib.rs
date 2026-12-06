@@ -11,3 +11,6 @@
 #[cfg(doctest)]
 #[doc = include_str!("../../README.md")]
 pub struct ReadmeDoctests;
+
+// Only the doctests above use `temps`; this keeps cargo's `unused_dependencies` lint quiet.
+use temps as _;

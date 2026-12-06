@@ -70,6 +70,7 @@ pub use error::{Result, TempsError};
 /// // "tomorrow at 3:30 pm" -> TimeExpression::DayTime(...)
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum TimeExpression {
     /// The current moment in time (e.g., "now", "jetzt")
     Now,
@@ -79,11 +80,23 @@ pub enum TimeExpression {
     Absolute(AbsoluteTime),
     /// A day reference (e.g., "tomorrow", "next Monday")
     Day(DayReference),
-    /// A time of day (e.g., "3:30 pm", "14:30")
+    /// A time of day (e.g., "3:30 pm", "14:30", "noon").
+    ///
+    /// Resolves to its next occurrence: today if that instant has not passed
+    /// yet, otherwise tomorrow. Say "today at 9:00" to mean today regardless.
+    /// A wall time that a spring-forward gap skips today has passed once now's
+    /// wall time is past it: at 03:10, just after a 02:00-03:00 gap, "2:30" is
+    /// tomorrow's 02:30, not today's shifted 03:30. The same holds for the
+    /// readings of [`TwelveHourTime`](TimeExpression::TwelveHourTime) and the
+    /// morning reading of [`TwelveHourToday`](TimeExpression::TwelveHourToday).
     Time(Time),
     /// A calendar date (e.g., "15/03/2024", "31-12-2025")
     Date(StandardDate),
     /// A day with a specific time (e.g., "tomorrow at 3:30 pm")
+    ///
+    /// On today, where a fall-back fold repeats the wall time and its first
+    /// pass is over, the second pass counts while that is still ahead (as for
+    /// [`Time`](TimeExpression::Time)).
     DayTime(DayTime),
     /// A short way into the future, clamped so it cannot leave today
     /// (e.g., "later today").
@@ -91,13 +104,71 @@ pub enum TimeExpression {
     /// Resolves to `now + 2h`, clamped to the last instant of the local day:
     /// one nanosecond before the next local day begins, `23:59:59.999999999` on
     /// an ordinary day. It is never earlier than now. At the end of the
-    /// backend's range, where the next local day cannot be represented,
-    /// `ChronoProvider` clamps to the last instant it can represent instead,
-    /// while `JiffProvider` fails with a `DateCalculationError`.
+    /// backend's range, where the next local day cannot be represented, both
+    /// backends clamp to the last instant they can represent instead.
+    /// `JiffProvider` fails with a `DateCalculationError` only in the rare zone
+    /// where that instant reads as an earlier local date than now.
     LaterToday,
+    /// A time read on the 12-hour clock with no morning or afternoon given
+    /// (e.g. German "halb acht", "Viertel nach zwölf").
+    ///
+    /// `hour` is the hour as on a clock face, 1-12, and `meridiem` is `None`:
+    /// "halb acht" is 7:30, "halb eins" 12:30. Resolves to whichever of the
+    /// a.m. reading (`hour % 12`) and the p.m. reading (12 hours later) comes
+    /// next, each taken as a bare [`Time`](TimeExpression::Time) would be:
+    /// "halb acht" asked at 10:00 is 19:30 today, asked at 06:00 07:30 today.
+    TwelveHourTime(Time),
+    /// A 12-hour time said with "today" (German "heute um halb acht"); it
+    /// never leaves today.
+    ///
+    /// `hour` is 1-12 as in [`TwelveHourTime`](TimeExpression::TwelveHourTime).
+    /// Resolves to today's a.m. reading if it has not passed yet, otherwise
+    /// to today's p.m. reading, even once that has passed too: "heute um halb
+    /// acht" is 07:30 at 06:00, 19:30 at 10:00 and still 19:30 at 21:00.
+    /// Where a fall-back fold repeats a reading's wall time, its second pass
+    /// counts while that is still ahead.
+    TwelveHourToday(Time),
+    /// Two relative amounts in the same direction, applied one after the
+    /// other, the larger unit first (e.g. German "in 2,5 Tagen" = 2 days,
+    /// then 12 hours; "in 3 Stunden und 20 Minuten").
+    ///
+    /// Each part resolves exactly as [`Relative`](TimeExpression::Relative)
+    /// does, from the result of the one before, so a day part keeps the
+    /// wall-clock time and an hour part counts elapsed time: across a
+    /// daylight-saving change, "in 2,5 Tagen" lands 12 wall-clock hours after
+    /// "in 2 Tagen". The parsers produce this only when one amount cannot say
+    /// it; anything a single unit holds stays `Relative` (German "in einem
+    /// Jahr und 6 Monaten" is 18 months, "in einer Woche und 3 Tagen" 10
+    /// days).
+    RelativeSum([RelativeTime; 2]),
+    /// A day and month without a year (e.g. German "am 1. März", "15.03.",
+    /// "am ersten März um 14 Uhr"), optionally with a time on the 24-hour
+    /// clock.
+    ///
+    /// Resolves to the next occurrence: this year's date if it is today or
+    /// later, otherwise next year's. With a time, a date that is today counts
+    /// only while the time has not passed (or, in a fall-back fold, while its
+    /// second pass has not). 29 February resolves to the next
+    /// year that has it. Without a time it is local midnight, like
+    /// [`Date`](TimeExpression::Date).
+    YearlessDate {
+        /// Day of month (1-31)
+        day: u8,
+        /// Month (1-12)
+        month: u8,
+        /// The time on that date, if one was given
+        time: Option<Time>,
+    },
 }
 
 /// Represents a time relative to the current moment.
+///
+/// Day, week, month and year amounts move the local calendar date and keep
+/// the wall-clock time; a result that a daylight-saving gap skips moves
+/// forward by the gap's width, as in both backends. Where a zone skipped a
+/// whole calendar day (`Pacific/Apia` on 2011-12-30), that forward shift can
+/// make `1 day ago` land on now and `yesterday` on today; both backends agree
+/// on this.
 ///
 /// # Examples
 ///
@@ -202,6 +273,7 @@ pub struct AbsoluteTime {
 /// let half_hour_west = Timezone::Offset { total_minutes: -30 };
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum Timezone {
     /// UTC timezone (represented as "Z" in ISO format)
     Utc,
@@ -239,6 +311,7 @@ pub enum Timezone {
 /// };
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum DayReference {
     /// Today's date
     Today,
@@ -257,6 +330,26 @@ pub enum DayReference {
         /// Optional modifier (next/last)
         modifier: Option<WeekdayModifier>,
     },
+    /// The calendar day this many days from today, negative for the past
+    /// (e.g. German "heute in einer Woche" = 7, "morgen in einer Woche" = 8).
+    /// A result outside the backend's range is an error.
+    DaysFromToday(i32),
+    /// The calendar day this many days from today, one fewer when said before
+    /// 04:00 local time: counted from the day after the current night rather
+    /// than from today's date. German "morgen früh" is `AfterNight(1)`, so at
+    /// 01:00 it is the coming morning (today's) and at 10:00 tomorrow's;
+    /// "morgen Nacht um 1 Uhr" and "morgen um Mitternacht" are `AfterNight(2)`
+    /// (the night and the midnight that end that "morgen"), "morgen in einer
+    /// Woche um 8 Uhr" is `AfterNight(8)`; "übermorgen früh" is
+    /// `AfterNight(2)`. The German parser gives it for a day counted from
+    /// "morgen" or "übermorgen" with a time at or after 04:00, a named part of
+    /// the day, or a time that rolls into the next day; bare "morgen" and
+    /// "morgen" with an earlier time stay on the calendar
+    /// ([`Tomorrow`](DayReference::Tomorrow),
+    /// [`DayAfterTomorrow`](DayReference::DayAfterTomorrow),
+    /// [`DaysFromToday`](DayReference::DaysFromToday)). A result outside the
+    /// backend's range is an error.
+    AfterNight(i32),
 }
 
 /// Represents a time of day.
@@ -362,6 +455,7 @@ pub struct DayTime {
 /// // "1 week", "6 months", "2 years"
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum TimeUnit {
     Second,
     Minute,
@@ -414,12 +508,51 @@ pub enum Weekday {
 /// // "Monday" (no modifier) -> finds the next occurrence
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum WeekdayModifier {
     Last,
     Next,
     /// The occurrence within the current Monday-to-Sunday week, which may be
     /// in the past (e.g. "this weekend" asked on a Sunday).
     This,
+    /// The occurrence within the following Monday-to-Sunday week, i.e. the
+    /// [`This`](WeekdayModifier::This) occurrence plus seven days (e.g. "next
+    /// weekend", which is never the coming Saturday of the current week).
+    NextWeek,
+    /// The occurrence after the [`Next`](WeekdayModifier::Next) one, i.e. that
+    /// one plus seven days (e.g. German "übernächsten Montag").
+    AfterNext,
+    /// The occurrence within the previous Monday-to-Sunday week, i.e. the
+    /// [`This`](WeekdayModifier::This) occurrence minus seven days (e.g.
+    /// German "Freitag letzte Woche").
+    LastWeek,
+    /// The occurrence within the Monday-to-Sunday week after next, i.e. the
+    /// [`This`](WeekdayModifier::This) occurrence plus fourteen days (e.g.
+    /// German "übernächste Woche Freitag").
+    WeekAfterNext,
+    /// The occurrence before the [`Last`](WeekdayModifier::Last) one, i.e.
+    /// that one minus seven days (e.g. German "vorletzten Freitag").
+    BeforeLast,
+    /// The unmodified occurrence (the coming one, today included) plus this
+    /// many weeks (e.g. German "Freitag in 2 Wochen" = `InWeeks(2)`).
+    InWeeks(u8),
+    /// The occurrence within the Monday-to-Sunday week before last, i.e. the
+    /// [`This`](WeekdayModifier::This) occurrence minus fourteen days (e.g.
+    /// German "vorletzte Woche Freitag").
+    WeekBeforeLast,
+    /// The occurrence within the Monday-to-Sunday week this many weeks
+    /// ahead, i.e. the [`This`](WeekdayModifier::This) occurrence plus seven
+    /// days that many times (e.g. German "in 3 Wochen am Freitag" =
+    /// `WeeksAhead(3)`; one and two weeks are
+    /// [`NextWeek`](WeekdayModifier::NextWeek) and
+    /// [`WeekAfterNext`](WeekdayModifier::WeekAfterNext)).
+    WeeksAhead(u8),
+    /// The [`Next`](WeekdayModifier::Next) occurrence counted from the day
+    /// after the current night: said before 04:00 local time, today counts
+    /// too. German "Freitagnacht um 2 Uhr" is Saturday 02:00 with this
+    /// modifier, so said at Saturday 01:30 it is 30 minutes away rather than
+    /// a week.
+    AfterNight,
 }
 
 /// AM/PM indicator for 12-hour time format.
@@ -443,6 +576,7 @@ pub enum Meridiem {
 /// let expr = parse("in 5 Minuten", Language::German);
 /// ```
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+#[non_exhaustive]
 pub enum Language {
     English,
     German,
@@ -767,6 +901,21 @@ pub mod time_utils {
         }
     }
 
+    /// The modifier [`calculate_weekday_offset`] should count with, given
+    /// whether the local time is `before_dawn` (before 04:00):
+    /// [`WeekdayModifier::AfterNight`] then counts today too, so it is no
+    /// modifier; anything else is unchanged.
+    #[must_use]
+    pub fn after_night(
+        modifier: Option<WeekdayModifier>,
+        before_dawn: bool,
+    ) -> Option<WeekdayModifier> {
+        match modifier {
+            Some(WeekdayModifier::AfterNight) if before_dawn => None,
+            other => other,
+        }
+    }
+
     /// Calculate the day offset for weekday calculations
     ///
     /// Returns the number of days to add/subtract to reach the target weekday
@@ -804,6 +953,20 @@ pub mod time_utils {
                 // Same Monday-to-Sunday week, looking backwards if already passed
                 days_diff
             }
+            Some(WeekdayModifier::NextWeek) => {
+                // Same weekday in the following Monday-to-Sunday week
+                days_diff + 7
+            }
+            Some(WeekdayModifier::LastWeek) => days_diff - 7,
+            Some(WeekdayModifier::WeekAfterNext) => days_diff + 14,
+            Some(WeekdayModifier::AfterNext) => {
+                // The occurrence after the next one
+                calculate_weekday_offset(
+                    current_day_offset,
+                    target_day_offset,
+                    Some(WeekdayModifier::Next),
+                ) + 7
+            }
             Some(WeekdayModifier::Last) => {
                 // Previous occurrence (not including today)
                 if days_diff < 0 {
@@ -811,6 +974,26 @@ pub mod time_utils {
                 } else {
                     days_diff - 7
                 }
+            }
+            Some(WeekdayModifier::BeforeLast) => {
+                calculate_weekday_offset(
+                    current_day_offset,
+                    target_day_offset,
+                    Some(WeekdayModifier::Last),
+                ) - 7
+            }
+            Some(WeekdayModifier::WeekBeforeLast) => days_diff - 14,
+            Some(WeekdayModifier::WeeksAhead(weeks)) => days_diff + 7 * i64::from(weeks),
+            // The hour is the backend's to check (before 04:00 it passes no
+            // modifier instead); on its own this is the next occurrence.
+            Some(WeekdayModifier::AfterNight) => calculate_weekday_offset(
+                current_day_offset,
+                target_day_offset,
+                Some(WeekdayModifier::Next),
+            ),
+            Some(WeekdayModifier::InWeeks(weeks)) => {
+                calculate_weekday_offset(current_day_offset, target_day_offset, None)
+                    + 7 * i64::from(weeks)
             }
         }
     }
@@ -914,7 +1097,7 @@ pub mod common {
     /// A boxed token parser.
     ///
     /// Needed wherever a homogeneous collection of parsers is required — most
-    /// notably when [`phrase`] folds a phrase's tokens into a single parser.
+    /// notably when a multi-token phrase (see [`phrase_ci`]) folds a phrase's tokens into a single parser.
     pub type BoxedParser<'t, 's, I, O> = chumsky::Boxed<'t, 't, I, O, ParserError<'t, 's>>;
 
     /// Turn a source string and its lexed tokens into a parser input.
@@ -961,7 +1144,7 @@ pub mod common {
     where
         I: TokenInput<'t, 's>,
     {
-        just(Token::Space).or_not().ignored()
+        just(Token::Space).labelled("whitespace").or_not().ignored()
     }
 
     /// Match a single punctuation character, e.g. `punct(':')`.
@@ -1038,7 +1221,7 @@ pub mod common {
     /// NFD input to match the keyword tables, whose only non-ASCII letters are
     /// those umlauts. It is deliberately not a general NFC pass, which would
     /// need Unicode tables this crate does not carry.
-    fn composed(s: &str) -> impl Iterator<Item = char> + '_ {
+    pub(crate) fn composed(s: &str) -> impl Iterator<Item = char> + '_ {
         const COMBINING_DIAERESIS: char = '\u{308}';
         let mut chars = s.chars().peekable();
         std::iter::from_fn(move || {
@@ -1173,7 +1356,19 @@ pub mod common {
     where
         I: TokenInput<'t, 's>,
     {
-        let mut tokens = lex(target).into_iter().map(|(token, _)| token);
+        lexed_phrase(target, lex(target), case)
+    }
+
+    /// Match `tokens`, the result of `lex(target)`, in sequence.
+    fn lexed_phrase<'t, 's: 't, I>(
+        target: &'static str,
+        tokens: Vec<(Token<'static>, SimpleSpan)>,
+        case: Case,
+    ) -> BoxedParser<'t, 's, I, ()>
+    where
+        I: TokenInput<'t, 's>,
+    {
+        let mut tokens = tokens.into_iter().map(|(token, _)| token);
         let first = tokens.next().expect("phrase must be non-empty");
         let mut parser = pattern_token(first, case);
         for token in tokens {
@@ -1190,18 +1385,33 @@ pub mod common {
         I: TokenInput<'t, 's>,
         T: Clone + 't,
     {
-        let mut pairs: Vec<(&'static str, T)> = pairs.into_iter().collect();
         // Most tokens first; character count breaks ties so the ordering is
-        // total and deterministic.
-        pairs.sort_by_key(|(phrase, _)| {
-            std::cmp::Reverse((lex(phrase).len(), phrase.chars().count()))
-        });
+        // total and deterministic. Each phrase is lexed, and its key computed,
+        // once per entry rather than once per comparison: this runs on every
+        // `parse` call, and lexing inside the sort key used to be over half of
+        // a parse's cost.
+        let mut pairs: Vec<_> = pairs
+            .into_iter()
+            .map(|(phrase, value)| {
+                let tokens = lex(phrase);
+                let key = std::cmp::Reverse((tokens.len(), phrase.chars().count()));
+                (key, phrase, tokens, value)
+            })
+            .collect();
+        pairs.sort_by_key(|(key, ..)| *key);
 
-        let mut pairs = pairs.into_iter();
-        let (first_phrase, first_value) = pairs.next().expect("phrase set must be non-empty");
-        let mut parser = phrase(first_phrase, case).to(first_value).boxed();
-        for (pattern, value) in pairs {
-            parser = parser.or(phrase(pattern, case).to(value)).boxed();
+        let mut pairs = pairs
+            .into_iter()
+            .map(|(_, phrase, tokens, value)| (phrase, tokens, value));
+        let (first_phrase, first_tokens, first_value) =
+            pairs.next().expect("phrase set must be non-empty");
+        let mut parser = lexed_phrase(first_phrase, first_tokens, case)
+            .to(first_value)
+            .boxed();
+        for (pattern, tokens, value) in pairs {
+            parser = parser
+                .or(lexed_phrase(pattern, tokens, case).to(value))
+                .boxed();
         }
         parser
     }
@@ -1209,17 +1419,23 @@ pub mod common {
     // ----- Numbers -----
 
     /// Parse a [`Token::Number`] of any width as an `i64`.
+    ///
+    /// A number too large for an `i64` is reported through `validate`, so the
+    /// message survives the `.labelled(...)` of any enclosing rule: a label
+    /// replaces a primary error's reason, and a custom reason has no `found`
+    /// token, which would then read as "found end of input".
     pub fn digit_number<'t, 's: 't, I>() -> impl Parser<'t, I, i64, ParserError<'t, 's>> + Clone
     where
         I: TokenInput<'t, 's>,
     {
         select! { Token::Number(digits) => digits }
-            .try_map(|digits: &str, span| {
-                digits
-                    .parse::<i64>()
-                    .map_err(|e| Rich::custom(span, e.to_string()))
-            })
             .labelled("number")
+            .validate(|digits: &str, extra, emitter| {
+                digits.parse::<i64>().unwrap_or_else(|_| {
+                    emitter.emit(Rich::custom(extra.span(), "number too large"));
+                    0
+                })
+            })
     }
 
     /// Parse a 1 or 2 digit [`Token::Number`] as a `u8`.
@@ -1237,13 +1453,13 @@ pub mod common {
     where
         I: TokenInput<'t, 's>,
     {
-        select! { Token::Number(digits) if matches!(digits.len(), 1 | 2) => digits }.try_map(
-            |digits: &str, span| {
+        select! { Token::Number(digits) if matches!(digits.len(), 1 | 2) => digits }
+            .try_map(|digits: &str, span| {
                 digits
                     .parse::<u8>()
                     .map_err(|e| Rich::custom(span, e.to_string()))
-            },
-        )
+            })
+            .labelled("number")
     }
 
     /// Parse an exactly-2-digit [`Token::Number`] as a `u8`.
@@ -1353,12 +1569,11 @@ pub mod common {
             .then(exactly_two_digit_number())
             .then_ignore(punct('-'))
             .then(exactly_two_digit_number())
-            .try_map(|((year, month), day), span| {
-                if time_utils::is_valid_calendar_date(year, month, day) {
-                    Ok((year, month, day))
-                } else {
-                    Err(Rich::custom(span, "invalid calendar date"))
+            .validate(|((year, month), day), extra, emitter| {
+                if !time_utils::is_valid_calendar_date(year, month, day) {
+                    emitter.emit(Rich::custom(extra.span(), "invalid calendar date"));
                 }
+                (year, month, day)
             });
 
         // The date/time separator is either the ISO `T` designator — lexed as a
@@ -1376,13 +1591,12 @@ pub mod common {
                     .or_not(),
             )
             .then(timezone().or_not())
-            .try_map(|(((hour, minute), sec_part), tz), span| {
+            .validate(|(((hour, minute), sec_part), tz), extra, emitter| {
                 let second = sec_part.as_ref().map_or(0, |(s, _)| *s);
-                if time_utils::is_valid_24_hour_time(hour, minute, second) {
-                    Ok((hour, minute, sec_part, tz))
-                } else {
-                    Err(Rich::custom(span, "invalid time"))
+                if !time_utils::is_valid_24_hour_time(hour, minute, second) {
+                    emitter.emit(Rich::custom(extra.span(), "invalid time"));
                 }
+                (hour, minute, sec_part, tz)
             });
 
         date.then(time.or_not())
@@ -1670,31 +1884,220 @@ pub mod language {
 ///
 /// # Supported Formats
 ///
-/// ## Relative Time
-/// - "in 5 minutes", "5 minutes ago"
-/// - "in 2 hours", "an hour ago"
-/// - "in 3 days", "2 days ago"
-/// - "in a week", "2 weeks ago"
-/// - "in 6 months", "a month ago"
-/// - "in 2 years", "a year ago"
+/// Each language has its own grammar; a format listed for one language is a
+/// parse error in the other, except that ISO 8601, bare 24-hour times
+/// (`14:30`) and the `min` abbreviation (`in 5 min`) work in both.
 ///
-/// ## Day References
-/// - "today", "yesterday", "tomorrow"
-/// - "Monday", "Tuesday", etc.
-/// - "next Monday", "last Friday"
+/// ## English
+/// - Relative: "in 5 minutes", "5 minutes ago", "an hour ago", "in a week",
+///   "in a couple of days", "a week from now"
+/// - Days: "today", "yesterday", "tomorrow", "Monday", "next Monday",
+///   "last Friday", "this weekend", "next weekend"
+/// - Times: "3:30 pm", "10:15 am", "3 pm", "14:30", "noon", "half past 3"
+/// - Dates (day first): "15/03/2024", "31-12-2025"
+/// - Combined: "tomorrow at 3:30 pm", "next Monday at 9:00 am",
+///   "tomorrow at noon", "tomorrow morning"
 ///
-/// ## Times
-/// - "3:30 pm", "10:15 am"
-/// - "14:30", "09:00"
+/// ## German
 ///
-/// ## Dates
-/// - "15/03/2024", "31-12-2025"
+/// German is strict: it accepts the forms native speakers write, with
+/// capitalised nouns (`Minuten`, `Montag`, `Uhr`, `März`) and correct
+/// agreement; a miscased noun or a wrong form is rejected with a hint naming
+/// the right one.
+/// - Relative: "in 5 Minuten", "vor 2 Stunden", "in einer Woche", "vor 1
+///   Tag", "in vierzehn Tagen", "in fünfundvierzig Minuten" (number words up
+///   to "hundert"), and the abbreviations "in 5 min", "in 5 Min.", "in 2 Std.",
+///   "in 30 Sek.", "in 2 h". The noun agrees with the amount as after
+///   `in`/`vor`: singular after "1" and "einer"/"einem" (by gender), the
+///   dative plural otherwise, so "in 2 Tage" and "in eine Woche" are
+///   rejected. Fractions are re-expressed exactly in smaller units: "in einer
+///   halben Stunde" (30 minutes), "vor einem halben Jahr" (6 months), "in
+///   einer Viertelstunde", "in einer Dreiviertelstunde", "in anderthalb
+///   Stunden" (90 minutes), "in anderthalb Std", "in zweieinhalb Stunden",
+///   and decimals with a comma: "in 1,5 Stunden" (90 minutes), "in 1,25
+///   Jahren" (15 months). A fraction of a day or week keeps its whole days on
+///   the calendar and adds the rest as elapsed time
+///   ([`TimeExpression::RelativeSum`]): "vor 2,5 Tagen" is 2 days, then 12
+///   hours; "in 1,5 Wochen" 10 days, then 12 hours; "in einem halben Tag" 12
+///   hours. Any other fraction becomes the largest unit that holds it
+///   exactly, down to seconds (or to months, for years); one that no unit
+///   holds exactly, like "in einem halben Monat" or "in 0,1 Sekunden", is
+///   rejected. Two whole amounts join with "und", or follow each other, the
+///   larger unit first: "in 3 Stunden und 20 Minuten", "in 2 Stunden 20
+///   Minuten", "vor 2 Tagen und 3 Stunden"; an exact fraction before a
+///   smaller unit adds up: "in einer Viertelstunde und 5 Minuten" is 20
+///   minutes, "in anderthalb Stunden 10 Minuten" 100, "in anderthalb Tagen
+///   und 3 Stunden" 1 day and 15 hours. Years and months add up to months,
+///   weeks and days to days ("in einem Jahr und 6 Monaten" is 18 months). The
+///   second amount is a whole number ("in 2 Stunden und 30,5 Minuten" is
+///   rejected), less than one of the first unit, and neither is zero: "in 2
+///   Stunden und 90 Minuten" is rejected with a hint naming "in 3 Stunden und
+///   30 Minuten", and so is a fraction whose sum makes a whole unit ("in
+///   einer halben Stunde und 30 Minuten": write "in 1 Stunde"). Where months
+///   or years have no exact length, a second part of 28 days or 4 weeks after
+///   "Monat", or of 365 days or 52 weeks after "Jahr", is rejected ("in einem
+///   Monat und 3 Tagen" is fine). Amounts compare after conversion: "in einem
+///   Vierteljahr und 2 Monaten" is 5 months, "in einer Stunde und einer
+///   Viertelstunde" 75 minutes. "in einem Vierteljahr" (or "einem viertel
+///   Jahr") is 3 months, "in einem Dreivierteljahr" ("einem dreiviertel
+///   Jahr") 9; an amount without "in"/"vor" ("5 Minuten") is
+///   rejected with a hint. "in ein paar Minuten", "vor ein
+///   paar Tagen" are two, like English "a couple of"; "in einer viertel
+///   Stunde" and "in einer dreiviertel Stunde" (Duden's two-word spelling)
+///   are 15 and 45 minutes; "in einer halben Std." 30 minutes. Digits may
+///   touch an abbreviation, "in 5min", "vor 2h", "in 1,5h", but not a noun:
+///   "in 5Minuten" is rejected with a hint. The abbreviations are "sek",
+///   "Sek.", "min", "Min.", "std", "Std." and "h"; "MIN" and "H" are rejected
+/// - Days: "heute", "gestern", "morgen", "übermorgen", "Montag", "Mo",
+///   "Mo." (the abbreviations are capitalised: "mo", "SO" and the adverb "so"
+///   are no weekdays), "nächsten Montag", "nächster Montag", "letzten
+///   Freitag", "vorigen Freitag", "vorletzten Freitag"
+///   ([`WeekdayModifier::BeforeLast`]), "diesen Mittwoch", "am kommenden
+///   Dienstag", "übernächsten Montag", "nächste Woche Freitag", "nächste
+///   Woche am Freitag", "Freitag nächste Woche", "am Freitag nächster Woche",
+///   "Freitag kommender Woche", "letzte Woche Freitag", "Freitag voriger
+///   Woche", "Freitag vergangener Woche", "diese Woche Freitag", "Freitag
+///   dieser Woche" ([`WeekdayModifier::This`]: this Monday-to-Sunday week's,
+///   perhaps past), "übernächste Woche Freitag", "Freitag in einer Woche",
+///   "Freitag in 2 Wochen" (the coming Friday plus that many weeks,
+///   [`WeekdayModifier::InWeeks`]), "in einer Woche am Freitag" and "in 2
+///   Wochen am Freitag" (the Friday of next week and of the week after,
+///   counting weeks from Monday; from 3 weeks on
+///   [`WeekdayModifier::WeeksAhead`]), "vorletzte Woche Freitag", "Freitag
+///   vorletzter Woche" ([`WeekdayModifier::WeekBeforeLast`]), "heute in einer Woche", "heute vor einer
+///   Woche". `Nacht` is feminine, so its compounds take "nächste
+///   Freitagnacht", "diese Freitagnacht", "in der Freitagnacht" ("nächsten
+///   Freitagnacht" and "am Freitagnacht", also after a week, are rejected
+///   with a hint). Without a week, "Freitagnacht", "diese Freitagnacht" and
+///   "in der Freitagnacht" are the night still running or the next one
+///   ([`WeekdayModifier::AfterNight`]): at Saturday 01:30 "Freitagnacht um
+///   2" is today 02:00, from Saturday 04:00 next week's. A bare
+///   weekday, "diesen" and
+///   "dieser" mean its next occurrence, today included. "nächsten",
+///   "nächster" and "kommenden" mean the next occurrence after today, so on a
+///   Friday "nächsten Freitag" is in 7 days but on a Wednesday it is in 2,
+///   the same as "Freitag". "letzten", "vergangenen" and "vorigen" mean the
+///   last occurrence before today (7 days back on the same weekday).
+///   "übernächsten" is the occurrence after the "nächsten" one
+///   ([`WeekdayModifier::AfterNext`]). Usage differs by region: many speakers
+///   say "nächsten Freitag" for the Friday of next week; temps does not follow
+///   that reading, so say "Freitag nächste Woche" (or "nächste Woche Freitag")
+///   for the Friday of the next Monday-to-Sunday week
+///   ([`WeekdayModifier::NextWeek`]); "letzte"/"vorige Woche" is the previous
+///   such week ([`WeekdayModifier::LastWeek`]), "übernächste Woche" the one
+///   after next ([`WeekdayModifier::WeekAfterNext`]). "heute", "morgen",
+///   "übermorgen", "gestern" and "vorgestern" take `in <n> Tagen|Wochen` or
+///   `vor <n> Tagen|Wochen`: "heute in einer Woche" is 7 days from today,
+///   "morgen in 14 Tagen" 15, "heute vor einer Woche" 7 days back
+///   ([`DayReference::DaysFromToday`]), in one amount and never today itself
+///   ("heute in 0 Tagen", "morgen vor 1 Tag" are rejected: write "heute");
+///   such a day takes a time but no part of the day ("heute in einer Woche
+///   Abend" is rejected)
+/// - Times (24-hour): "14:30", "9:45 Uhr", "14.30 Uhr" (the dot needs "Uhr":
+///   "14.30" is rejected with a hint), "15 Uhr", "14 Uhr 30", "0 Uhr", "um 15
+///   Uhr", "um 15" (digits 0 and 13-23 after "um"), the written hours with
+///   "Uhr": "um dreizehn Uhr", "zwanzig Uhr dreißig", "null Uhr"; "mittags",
+///   "zu Mittag", "Mitternacht", "um Mitternacht". "24 Uhr" is rejected with
+///   a hint to write "0 Uhr" or "um Mitternacht"
+/// - Times (12-hour clock, hours 1-12): "halb vier" (half past three),
+///   "Viertel nach drei", "Viertel vor vier", "um halb acht" (also with a
+///   redundant "Uhr": "um halb acht Uhr", "fünf nach acht Uhr"), the regional
+///   "viertel acht" (7:15) and "dreiviertel vier" (3:45), the clock words
+///   with "Uhr", "acht Uhr", "um zwölf Uhr", "um ein Uhr" (not "eins Uhr"),
+///   with minute words, "acht Uhr dreißig", "um acht Uhr fünfzehn"; after
+///   "um" the hour alone, "um acht", "um 8", "um eins", "morgen um 8" (a bare
+///   "acht" or "8" is rejected); and minutes before or after the hour or the
+///   half: "zehn nach acht", "drei vor acht", "fünfzehn nach acht", "zwanzig
+///   vor neun", "fünf vor halb acht" (7:25), "fünf nach halb acht" (7:35), "5
+///   nach 8" (1-20 minutes, words from "zwei", 1-10 around the half, so "25
+///   nach 8" is rejected in favour of "5 vor halb 9"). German has no a.m./p.m., so on their own
+///   these are [`TimeExpression::TwelveHourTime`], whichever reading comes
+///   next: "halb acht" at 10:00 is 19:30. "Viertel nach zwölf" is 12:15 or
+///   00:15, "halb eins" 12:30 or 00:30
+/// - Part of the day after a clock time: "um 8 Uhr abends" (20:00), "15 Uhr
+///   nachmittags", "halb acht abends", "um 7 Uhr morgens", "um 7 Uhr früh",
+///   "um 2 Uhr nachts" (the next 02:00), "um 10 Uhr vormittags", "um 12 Uhr
+///   mittags". Adverbs are lower-case: "um 8 Uhr Abends" is rejected
+/// - Dates: "15.03.2024", "am 15.03.2024", "15. März 2024", "am 1. Jänner
+///   2025" (month names are capitalised; "Maerz", "Jaenner" also work), the
+///   abbreviations "1. Jan. 2025", "3. Sept. 2025" (Jan., Feb., Mär., Apr.,
+///   Jun., Jul., Aug., Sep., Sept., Okt., Nov., Dez.), two-digit years
+///   "05.03.24" (00-69 are 2000-2069, 70-99 1970-1999; year 0000 is
+///   rejected), with a time: "15.03.2024 um 14 Uhr", "am 15. März 2024 um
+///   14:30", "15.03.2024 14:30", "15.03.2024, 14:30". A weekday with a comma
+///   may come first and must match: "Freitag, 15.03.2024", in letters
+///   "Freitag, den 15. März 2024", "Freitag, der 15. März 2024", "am
+///   Freitag, dem 15.03.2024", "am Freitag, den 15.03.2024", "am Freitag,
+///   15.03.2024" (on "Montag,
+///   15.03.2024" the hint names the real
+///   weekday; a modifier or a weekday compound before a date is rejected).
+///   After a month name the year has four digits ("15. März 24" is rejected
+///   with a hint), and the day takes a dot and a space ("15 März", "15.März"
+///   are rejected with a hint). A date with "um 12 Uhr nachts" is rejected as
+///   ambiguous. A date with a time has no
+///   zone and resolves in the local zone; the time is read as after "morgen"
+///   (below), on that calendar date. A part-of-day adverb takes its default
+///   hour: "am 15. März abends" (18:00), "15.03.2024 morgens" (08:00).
+///   Without a year, "am 1. März", "15.03.",
+///   "am ersten März", "am 1. März um 14 Uhr" are a
+///   [`TimeExpression::YearlessDate`], the date's next occurrence; it takes
+///   no weekday
+/// - Combined: "morgen um 14:30", "nächsten Montag um 21:00 Uhr",
+///   "morgen um 15 Uhr", "morgen 15 Uhr" and "Mo 15:30" (a time with "Uhr" or
+///   a colon needs no "um"), "Freitag, 20 Uhr", "morgen um 8 Uhr abends",
+///   "heute Abend", "heute zu Mittag",
+///   "heute Vormittag", "heute Nacht" (22:00), "heute Mittag", "morgen
+///   mittags" (12:00), "morgen früh" (not "morgen Morgen"), "Freitag Abend",
+///   and the one-word "Freitagabend", "am Montagmorgen", "Montagvormittag";
+///   a part of the day takes a time: "heute Abend um 20 Uhr", "heute Abend 8
+///   Uhr", "heute Abend, 20 Uhr", "morgen früh um 7 Uhr", "Montagabend um 20
+///   Uhr". The adverbs are
+///   not parts of a day: "morgen abends" is rejected with a hint to write
+///   "morgen Abend"
+/// - A day counted from "morgen" or "übermorgen" with a time at or after
+///   04:00, a part of the day, or a time that rolls into the next day is
+///   [`DayReference::AfterNight`]: said between 00:00 and 03:59, "morgen" is
+///   the day after the current night, today, and "übermorgen" the day after
+///   that. So at 01:30 "morgen früh" is
+///   today 08:00, "morgen Nacht um 1 Uhr" and "morgen um Mitternacht" are
+///   tomorrow's 01:00 and 00:00 (`AfterNight(2)`), and "morgen in einer Woche
+///   um 8 Uhr" is a week after "morgen um 8 Uhr" (`AfterNight(8)`). Bare
+///   "morgen", "morgen in einer Woche" and "morgen um 2 Uhr" stay on the
+///   calendar. After a day other than "heute", or a date, "um 12 Uhr nachts"
+///   could be either midnight and is rejected; "um 0 Uhr nachts" and "um halb eins
+///   nachts" are clear
+/// - How a day reads a clock time: digits stay on the 24-hour clock ("morgen
+///   um 8 Uhr" is 08:00). A 12-hour form after "heute" is
+///   [`TimeExpression::TwelveHourToday`]: whichever of today's readings has
+///   not passed yet, otherwise the evening one ("heute um halb acht" is 19:30
+///   at 10:00 and at 21:00);
+///   after any other day it is read in the daytime, 7-11 a.m., 12 noon, 1-6
+///   p.m. ("morgen um halb vier" is 15:30, "morgen um halb acht" 07:30). A
+///   part of the day reads any hour of 1-12, digits included, and an hour it
+///   cannot hold is rejected: Morgen/früh 4-11, Vormittag 8-12, Mittag 11-14,
+///   Nachmittag 12-18, Abend 17-23, Nacht 20-23 and 0-4 of the next day
+///   ("Freitagabend um 8 Uhr" is Friday 20:00, "Freitagnacht um 2 Uhr"
+///   Saturday 02:00, "heute Nacht um 1 Uhr" the coming 01:00
+///   (tomorrow's, or today's when said at 00:30); "Montagmorgen um
+///   20 Uhr" is an error). A night of a named week runs into the next day of
+///   that week ("nächste Woche Freitagnacht um 2" is Saturday of next week,
+///   and a Sunday's runs into the Monday of the week after); the day after a
+///   weekday with "nächsten"/"letzten" has no single name, so a night time
+///   that falls there is rejected with a hint to name that day
+/// - "`<Tag>` um Mitternacht" is the midnight that ends the day: "heute um
+///   Mitternacht" is tomorrow 00:00, "gestern um Mitternacht" today 00:00,
+///   "übermorgen um Mitternacht" three days on (`AfterNight(3)`). After a
+///   weekday it is rejected, with a hint to write e.g. "Dienstag um 0 Uhr"
+/// - Vague: "später" (in two hours), "später am Tag"; "heute später" is a
+///   calque and is rejected
+/// - Case: nouns keep their capital (an "Abend", a "März"); function words
+///   ("in", "vor", "um", "am", "und", "den", "halb", "heute", "nächste", …)
+///   are lower-case except as the first word of the input, so "Um 8" and
+///   "Nächsten Freitag" parse but "morgen UM 8" and "Freitag In 2 Wochen" are
+///   rejected with a hint to write the lower-case word
 ///
-/// ## Combined
-/// - "tomorrow at 3:30 pm"
-/// - "next Monday at 9:00 am"
-///
-/// ## ISO Format
+/// ## ISO 8601 (both languages)
+/// - "2024-01-15"
 /// - "2024-01-15T14:30:00Z"
 /// - "2024-01-15T14:30:00+02:00"
 /// - "2024-01-15T14:30:00.123Z"

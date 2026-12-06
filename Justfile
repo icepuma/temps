@@ -17,6 +17,10 @@ test:
 doc-test:
     cargo test --doc --workspace --all-features
 
+# Build the API docs with warnings as errors (broken intra-doc links, stray HTML), as CI does
+doc:
+    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --all-features
+
 # Run chrono example
 example-chrono:
     @echo "Running chrono example..."
@@ -30,5 +34,5 @@ example-jiff:
 # Run all examples
 examples: example-chrono example-jiff
 
-# Run complete check (format, lint, test, doc-test, examples)
-check: format lint test doc-test examples
+# Run complete check (format, lint, test, doc-test, doc, examples)
+check: format lint test doc-test doc examples

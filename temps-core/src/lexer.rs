@@ -26,6 +26,7 @@ use chumsky::span::SimpleSpan;
 /// parsed value: callers need the original text to compare keywords
 /// case-insensitively and to tell `01` from `1` when validating field widths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Token<'a> {
     /// A maximal run of alphabetic characters, e.g. `tomorrow`, `übermorgen`.
     ///

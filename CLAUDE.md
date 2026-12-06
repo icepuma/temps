@@ -9,9 +9,9 @@ crates and one unpublished check crate:
 - `temps-core` - Lexer, grammar and language-independent types. Depends only on `chumsky` (parsing), `ariadne` (diagnostics) and `thiserror`
 - `temps-chrono` - Chrono integration for time operations
 - `temps-jiff` - Jiff integration for time operations
-- `temps-testhelpers` - Shared mocks/helpers, used only as a dev-dependency
+- `temps-testhelpers` - Shared chrono test helpers, used only as a dev-dependency (published, so temps-chrono's tarball tests build)
 - `temps` - Main crate that re-exports functionality from the sub-crates
-- `readme-check/` (package `temps-readme-check`, `publish = false`, `release = false` in
+- `readme-check/` (package `temps-readme-check`, `publish = false`; `release = false` and `publish = false` in
   `release-plz.toml`) - compiles and runs the root `README.md`'s Rust blocks as doctests under
   `just doc-test`. Its only dependency is `temps` with both features, which is what a user
   following the README has, so a snippet that imports anything else (such as `temps_core`) fails.
@@ -104,7 +104,10 @@ which commits first and strands the remaining tokens against `end()`.
 
 `Token::Space` is a real token, not something skipped implicitly: `5 minutes` parses and
 `5minutes` does not. Use `space()` where a gap is required, `opt_space()` where it is optional,
-and remember that a space inside a `phrase_ci` pattern requires one in the input.
+and remember that a space inside a `phrase_ci` pattern requires one in the input. The one deliberate
+exception is German `amount_and_unit`, where digits may touch an abbreviated unit (`in 5min`,
+`vor 2h`, `in 1,5h`) as German writes them; full nouns still need the space (`in 5Minuten` is
+rejected with a hint), and English is unchanged.
 
 ## Testing Guidelines
 
@@ -139,14 +142,16 @@ The `just check` command performs the following in order:
 2. `just lint` - Runs `cargo clippy --workspace --all-targets --all-features -- -D warnings`, so any clippy or compiler warning fails it
 3. `just test` - Runs `cargo nextest run --workspace --all-features` for all tests
 4. `just doc-test` - Runs `cargo test --doc --workspace --all-features` (nextest does not run doctests), including the README blocks through `temps-readme-check`
-5. `just examples` - Runs both chrono and jiff examples to ensure they compile and execute
+5. `just doc` - Runs `cargo doc --no-deps --workspace --all-features` with `RUSTDOCFLAGS="-D warnings"`, so broken intra-doc links and stray HTML in doc comments (`<Tag>`) fail it
+6. `just examples` - Runs both chrono and jiff examples to ensure they compile and execute
 
 Available Just commands:
-- `just` or `just check` - Run complete check (format, lint, test, doc-test, examples)
+- `just` or `just check` - Run complete check (format, lint, test, doc-test, doc, examples)
 - `just format` - Format all code
 - `just lint` - Run clippy on every target with every feature, denying warnings
 - `just test` - Run all tests with nextest
 - `just doc-test` - Run doctests only (crate docs and the README)
+- `just doc` - Build the API docs, denying warnings
 - `just examples` - Run all examples
 - `just example-chrono` - Run chrono example only
 - `just example-jiff` - Run jiff example only

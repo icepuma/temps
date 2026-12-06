@@ -6,19 +6,19 @@
 //! from production and hides the very bugs these tests exist to catch.
 
 use jiff::{
-    Span, Zoned,
+    Span, ZonedDateTime,
     civil::{DateTime, date},
     tz::TimeZone,
 };
 use temps_core::*;
 use temps_jiff::*;
 
-/// A `Zoned` in an explicitly named IANA zone.
+/// A `ZonedDateTime` in an explicitly named IANA zone.
 ///
 /// Zone-specific behaviour is pinned this way instead of via the `TZ`
 /// environment variable, which is process-wide and would make the suite
 /// order-dependent under a parallel test runner.
-fn at_zone(zone: &str, y: i16, m: i8, d: i8, hour: i8, minute: i8) -> Zoned {
+fn at_zone(zone: &str, y: i16, m: i8, d: i8, hour: i8, minute: i8) -> ZonedDateTime {
     date(y, m, d)
         .at(hour, minute, 0, 0)
         .in_tz(zone)
@@ -27,15 +27,15 @@ fn at_zone(zone: &str, y: i16, m: i8, d: i8, hour: i8, minute: i8) -> Zoned {
         })
 }
 
-/// A `Zoned` in UTC, for tests that only care about arithmetic.
-fn utc(y: i16, m: i8, d: i8, hour: i8, minute: i8) -> Zoned {
+/// A `ZonedDateTime` in UTC, for tests that only care about arithmetic.
+fn utc(y: i16, m: i8, d: i8, hour: i8, minute: i8) -> ZonedDateTime {
     date(y, m, d)
         .at(hour, minute, 0, 0)
-        .to_zoned(TimeZone::UTC)
+        .to_zoned_datetime(TimeZone::UTC)
         .unwrap()
 }
 
-fn resolve(provider: &JiffProvider, input: &str, language: Language) -> Zoned {
+fn resolve(provider: &JiffProvider, input: &str, language: Language) -> ZonedDateTime {
     let expr = parse(input, language).unwrap_or_else(|e| panic!("failed to parse {input:?}: {e}"));
     provider
         .parse_expression(expr)
@@ -60,7 +60,7 @@ const BOTH_DIRECTIONS: [Direction; 2] = [Direction::Past, Direction::Future];
 fn system_clock_provider_returns_a_plausible_now() {
     let provider = JiffProvider::new();
     let now = provider.now();
-    assert!(now > Zoned::default());
+    assert!(now > ZonedDateTime::default());
 }
 
 #[test]
@@ -81,6 +81,24 @@ fn pinned_provider_keeps_the_zone_of_the_instant_it_was_given() {
     assert_eq!(today.time_zone().iana_name(), Some("America/New_York"));
     assert_eq!(today.date().to_string(), "2024-06-15");
     assert_eq!(today.hour(), 0);
+}
+
+#[test]
+fn absolute_and_calendar_dates_resolve_in_the_pinned_zone_not_the_system_one() {
+    // Chatham's +13:45 is unlikely to be any machine's system zone.
+    let zone = "Pacific/Chatham";
+    let provider = JiffProvider::at(at_zone(zone, 2024, 1, 15, 10, 0));
+    for (input, wall) in [
+        ("2024-01-16", "2024-01-16T00:00:00"),
+        ("16/01/2024", "2024-01-16T00:00:00"),
+        ("2024-01-16T10:00:00", "2024-01-16T10:00:00"),
+        // An explicit offset fixes the instant; the result is shown in the pinned zone.
+        ("2024-01-16T10:00:00Z", "2024-01-16T23:45:00"),
+    ] {
+        let resolved = resolve(&provider, input, Language::English);
+        assert_eq!(resolved.time_zone().iana_name(), Some(zone), "{input:?}");
+        assert_eq!(resolved.datetime().to_string(), wall, "{input:?}");
+    }
 }
 
 // ===== Relative arithmetic =====
@@ -367,7 +385,7 @@ fn arithmetic_beyond_the_calendar_says_what_failed() {
     let almost_a_day_after_the_start = JiffProvider::at(
         date(-9999, 1, 3)
             .at(1, 59, 58, 700_000_000)
-            .to_zoned(TimeZone::UTC)
+            .to_zoned_datetime(TimeZone::UTC)
             .unwrap(),
     );
 
@@ -420,11 +438,11 @@ fn arithmetic_beyond_the_calendar_says_what_failed() {
 }
 
 /// The start of the day after `now`'s local date, as jiff resolves it.
-fn start_of_tomorrow(now: &Zoned) -> std::result::Result<Zoned, jiff::Error> {
+fn start_of_tomorrow(now: &ZonedDateTime) -> std::result::Result<ZonedDateTime, jiff::Error> {
     now.date()
         .tomorrow()?
         .at(0, 0, 0, 0)
-        .to_zoned(now.time_zone().clone())
+        .to_zoned_datetime(now.time_zone().clone())
 }
 
 /// jiff cannot represent the start of the day after its last one, but that is
@@ -462,7 +480,7 @@ fn later_today_within_two_hours_of_the_last_instant_stops_at_it() {
     for now in [
         utc(9999, 12, 30, 21, 0),
         utc(9999, 12, 30, 22, 0),
-        jiff::Timestamp::MAX.to_zoned(TimeZone::UTC),
+        jiff::Timestamp::MAX.to_zoned_datetime(TimeZone::UTC),
         at_zone("America/New_York", 9999, 12, 30, 16, 30),
         at_zone("Asia/Tokyo", 9999, 12, 31, 6, 0),
     ] {
@@ -494,7 +512,7 @@ fn later_today_fails_rather_than_leave_today_when_the_last_instant_reads_as_yest
     let now = utc(9999, 12, 30, 21, 30).with_time_zone(zone.clone());
     assert_eq!(now.date(), date(9999, 12, 30), "premise");
     assert_eq!(
-        jiff::Timestamp::MAX.to_zoned(zone).date(),
+        jiff::Timestamp::MAX.to_zoned_datetime(zone).date(),
         date(9999, 12, 29),
         "premise"
     );
@@ -509,11 +527,11 @@ fn later_today_fails_rather_than_leave_today_when_the_last_instant_reads_as_yest
 
 /// A clock `minutes` after the first instant jiff can represent,
 /// `-009999-01-02T01:59:59Z`, in the given zone.
-fn just_after_timestamp_min(minutes: i64, zone: TimeZone) -> Zoned {
+fn just_after_timestamp_min(minutes: i64, zone: TimeZone) -> ZonedDateTime {
     jiff::Timestamp::MIN
         .checked_add(Span::new().minutes(minutes))
         .unwrap()
-        .to_zoned(zone)
+        .to_zoned_datetime(zone)
 }
 
 #[test]
@@ -616,12 +634,12 @@ fn each_kind_of_out_of_range_result_gets_the_documented_variant() {
     const OVERFLOW: &str = "ArithmeticOverflow";
     const BACKEND: &str = "BackendError";
     let cases = [
-        // A day with a time, even when only the time is out of range...
+        // A day with a time, even when only the time is out of range, and
+        // a bare time alike.
         (&near_the_end, "today at 22:00:01", DATE_CALCULATION),
         (&near_the_start, "today at 01:00", DATE_CALCULATION),
-        // ...but a bare time is the backend's error.
-        (&near_the_end, "22:00:01", BACKEND),
-        (&near_the_start, "01:00", BACKEND),
+        (&near_the_end, "22:00:01", DATE_CALCULATION),
+        (&near_the_start, "01:00", DATE_CALCULATION),
         (&near_the_end, "tomorrow", DATE_CALCULATION),
         (&near_the_end, "in 1 day", DATE_CALCULATION),
         (&near_the_end, "9999-12-30T22:00:01Z", BACKEND),
@@ -651,11 +669,10 @@ fn each_kind_of_out_of_range_result_gets_the_documented_variant() {
 
 #[test]
 fn calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly() {
-    // jiff 0.2.37 range-checks only the whole second when it turns the shifted
-    // civil datetime back into an instant. A result a fraction of a second
-    // before `Timestamp::MIN` tripped a debug assertion inside jiff, and a
-    // release build returned a `Zoned` earlier than `Timestamp::MIN`.
-    let utc_at = |dt: DateTime| dt.to_zoned(TimeZone::UTC).unwrap();
+    // Regression: jiff 0.2.37 range-checked only the whole second here, so a
+    // result a fraction of a second before `Timestamp::MIN` tripped a debug
+    // assertion inside jiff or came back out of range in release builds.
+    let utc_at = |dt: DateTime| dt.to_zoned_datetime(TimeZone::UTC).unwrap();
 
     let cases = [
         (
@@ -681,7 +698,7 @@ fn calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly() 
         (
             date(-9999, 1, 2)
                 .at(20, 59, 58, 700_000_000)
-                .to_zoned(TimeZone::fixed(jiff::tz::offset(-5)))
+                .to_zoned_datetime(TimeZone::fixed(jiff::tz::offset(-5)))
                 .unwrap(),
             "vor 1 Tag",
             Language::German,
@@ -690,7 +707,7 @@ fn calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly() 
         (
             date(-9999, 1, 4)
                 .at(0, 59, 58, 700_000_000)
-                .to_zoned(TimeZone::fixed(jiff::tz::offset(23)))
+                .to_zoned_datetime(TimeZone::fixed(jiff::tz::offset(23)))
                 .unwrap(),
             "1 day ago",
             Language::English,
@@ -749,7 +766,7 @@ fn calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly() 
 fn day_at_time_can_reach_back_to_the_first_representable_day() {
     let first_day_at_22 = date(-9999, 1, 2)
         .at(22, 0, 0, 0)
-        .to_zoned(TimeZone::UTC)
+        .to_zoned_datetime(TimeZone::UTC)
         .unwrap();
 
     // One day after the first representable day.
@@ -1070,8 +1087,9 @@ fn weekday_references_stay_on_calendar_days_across_a_transition() {
 
 // ===== Times and day-at-time =====
 
+/// A bare time is its next occurrence: today if not yet passed, else tomorrow.
 #[test]
-fn times_resolve_on_the_pinned_day() {
+fn times_resolve_to_their_next_occurrence() {
     let provider = JiffProvider::at(utc(2024, 3, 15, 10, 30));
 
     let cases = [
@@ -1085,7 +1103,12 @@ fn times_resolve_on_the_pinned_day() {
 
     for (input, hour, minute) in cases {
         let resolved = resolve(&provider, input, Language::English);
-        assert_eq!(resolved.date().to_string(), "2024-03-15");
+        let day = if (hour, minute) >= (10, 30) {
+            "2024-03-15"
+        } else {
+            "2024-03-16"
+        };
+        assert_eq!(resolved.date().to_string(), day, "{input:?}");
         assert_eq!(resolved.hour(), hour, "wrong hour for {input:?}");
         assert_eq!(resolved.minute(), minute, "wrong minute for {input:?}");
     }
@@ -1211,9 +1234,9 @@ fn invalid_programmatic_inputs_are_rejected() {
 
 #[test]
 fn the_convenience_function_uses_the_system_clock() {
-    let before = Zoned::now();
+    let before = ZonedDateTime::now();
     let resolved = parse_to_zoned("now", Language::English).unwrap();
-    let after = Zoned::now();
+    let after = ZonedDateTime::now();
 
     assert!(resolved >= before && resolved <= after);
 
@@ -1232,25 +1255,24 @@ fn the_convenience_function_uses_the_system_clock() {
 
 #[test]
 fn civil_datetime_input_is_accepted_by_the_pinned_provider() {
-    // Guards the `DateTime` -> `Zoned` construction used to pin the provider.
+    // Guards the `DateTime` -> `ZonedDateTime` construction used to pin the provider.
     let fixed = DateTime::constant(2024, 3, 15, 10, 30, 0, 0)
-        .to_zoned(TimeZone::UTC)
+        .to_zoned_datetime(TimeZone::UTC)
         .unwrap();
     let provider = JiffProvider::at(fixed.clone());
     assert_eq!(provider.now(), fixed);
 }
 
-// ===== Known upstream issues =====
+// ===== Regressions fixed upstream =====
 //
-// jiff 0.2.37 truncates a negative Unix timestamp toward zero when it looks up
-// a zone's offset, so a pre-1970 instant in the last second before a transition
-// is given the offset that applies after the transition. It also range-checks
-// only the whole second when it converts a civil datetime to an instant. These
-// tests state the correct behaviour and should pass once jiff fixes each bug.
+// jiff 0.2.37 truncated a negative Unix timestamp toward zero when it looked up
+// a zone's offset, and range-checked only the whole second when it converted a
+// civil datetime to an instant. jiff 1.1 (with jiff-core 1.1) fixes both;
+// these tests keep it so. jiff 1.0.x still allows the buggy jiff-core 1.0.0,
+// which is why the floor is 1.1.0.
 
 #[test]
-#[ignore = "upstream jiff bug: TZif lookup truncates negative sub-second timestamps"]
-fn upstream_jiff_bug_pre_1970_sub_second_instant_gets_the_offset_in_force() {
+fn pre_1970_sub_second_instant_gets_the_offset_in_force() {
     // New York fell back at 1961-10-29T06:00:00Z (02:00 EDT became 01:00 EST),
     // so half a second earlier it was still EDT.
     let new_york = TimeZone::get("America/New_York").unwrap();
@@ -1264,7 +1286,7 @@ fn upstream_jiff_bug_pre_1970_sub_second_instant_gets_the_offset_in_force() {
     let now = "1965-06-01T04:59:59.5Z"
         .parse::<jiff::Timestamp>()
         .unwrap()
-        .to_zoned(havana);
+        .to_zoned_datetime(havana);
     let provider = JiffProvider::at(now.clone());
 
     let today = resolve(&provider, "today", Language::English);
@@ -1273,8 +1295,7 @@ fn upstream_jiff_bug_pre_1970_sub_second_instant_gets_the_offset_in_force() {
 }
 
 #[test]
-#[ignore = "upstream jiff bug: TZif lookup truncates negative sub-second timestamps"]
-fn upstream_jiff_bug_later_today_before_a_pre_1970_midnight_transition_stays_today() {
+fn later_today_before_a_pre_1970_midnight_transition_stays_today() {
     // Tokyo sprang forward at local midnight on 1950-05-07 (00:00 became 01:00).
     // "later today" clamps to one nanosecond before that midnight, which is
     // still 23:59:59.999999999+09:00 on May 6.
@@ -1286,20 +1307,675 @@ fn upstream_jiff_bug_later_today_before_a_pre_1970_midnight_transition_stays_tod
 }
 
 #[test]
-#[ignore = "upstream jiff bug: civil-to-instant conversion range-checks only the whole second"]
-fn upstream_jiff_bug_civil_datetime_just_before_timestamp_min_is_rejected() {
+fn civil_datetime_just_before_timestamp_min_is_rejected() {
     // One nanosecond before `Timestamp::MIN` (`-009999-01-02T01:59:59Z`). jiff
     // checks only the whole second, which is in range, so a debug build panics
     // in an assertion and a release build accepts the datetime. temps guards
     // against this in its calendar arithmetic; see
     // calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly.
     let just_before = date(-9999, 1, 2).at(1, 59, 58, 999_999_999);
-    assert!(just_before.to_zoned(TimeZone::UTC).is_err());
+    assert!(just_before.to_zoned_datetime(TimeZone::UTC).is_err());
 
     // Calendar arithmetic goes through the same conversion.
     let a_day_later = date(-9999, 1, 3)
         .at(1, 59, 58, 999_999_999)
-        .to_zoned(TimeZone::UTC)
+        .to_zoned_datetime(TimeZone::UTC)
         .unwrap();
     assert!(a_day_later.checked_sub(Span::new().days(1)).is_err());
+}
+
+// ===== German: the 12-hour clock, parts of the day, fractions =====
+
+/// Resolve German `input` in Europe/Berlin at the given local time and give
+/// the local result as `YYYY-MM-DDTHH:MM`.
+fn berlin(now: (i16, i8, i8, i8, i8), input: &str) -> String {
+    let (y, m, d, hour, minute) = now;
+    let provider = JiffProvider::at(at_zone("Europe/Berlin", y, m, d, hour, minute));
+    resolve(&provider, input, Language::German)
+        .strftime("%Y-%m-%dT%H:%M")
+        .to_string()
+}
+
+/// A bare `halb acht` is whichever of 07:30 and 19:30 comes next.
+#[test]
+fn a_bare_twelve_hour_time_resolves_to_whichever_reading_comes_next() {
+    let sunday = |hour| (2026, 12, 6, hour, 0);
+    for (now, input, expected) in [
+        (sunday(10), "halb acht", "2026-12-06T19:30"),
+        (sunday(6), "halb acht", "2026-12-06T07:30"),
+        (sunday(20), "halb acht", "2026-12-07T07:30"),
+        (sunday(23), "halb eins", "2026-12-07T00:30"),
+        (sunday(10), "halb eins", "2026-12-06T12:30"),
+        (sunday(10), "Viertel nach zwölf", "2026-12-06T12:15"),
+        (sunday(13), "Viertel nach zwölf", "2026-12-07T00:15"),
+        (sunday(10), "um Viertel vor elf", "2026-12-06T10:45"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn german_parts_of_the_day_resolve_on_the_right_day() {
+    // Sunday 2026-12-06, 10:00.
+    let now = (2026, 12, 6, 10, 0);
+    for (input, expected) in [
+        ("morgen um halb vier", "2026-12-07T15:30"),
+        ("heute Abend um 20 Uhr", "2026-12-06T20:00"),
+        ("heute Abend um halb acht", "2026-12-06T19:30"),
+        ("Freitagabend um 8 Uhr", "2026-12-11T20:00"),
+        ("Freitagnacht um 2 Uhr", "2026-12-12T02:00"),
+        ("heute Nacht um 1 Uhr", "2026-12-07T01:00"),
+        ("heute Nacht", "2026-12-06T22:00"),
+        ("um 2 Uhr nachts", "2026-12-07T02:00"),
+        ("um 8 Uhr abends", "2026-12-06T20:00"),
+        ("heute um Mitternacht", "2026-12-07T00:00"),
+        ("gestern um Mitternacht", "2026-12-06T00:00"),
+        ("morgen um Mitternacht", "2026-12-08T00:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?}");
+    }
+    let friday = (2026, 12, 11, 10, 0);
+    assert_eq!(berlin(friday, "Freitagnacht um 2 Uhr"), "2026-12-12T02:00");
+    let saturday = (2026, 12, 12, 10, 0);
+    assert_eq!(
+        berlin(saturday, "Freitagnacht um 2 Uhr"),
+        "2026-12-19T02:00"
+    );
+}
+
+/// A fraction of a day keeps its whole days on the calendar: across the
+/// spring-forward night `in 2,5 Tagen` is 12 wall-clock hours after `in 2
+/// Tagen`, not 13.
+#[test]
+fn german_fractional_days_keep_calendar_days_across_a_transition() {
+    // Europe/Berlin springs forward on 2024-03-31 at 02:00, falls back on
+    // 2024-10-27 at 03:00.
+    let spring = (2024, 3, 30, 12, 0);
+    let autumn = (2024, 10, 26, 12, 0);
+    for (now, input, expected) in [
+        (spring, "in 2 Tagen", "2024-04-01T12:00"),
+        (spring, "in 2,5 Tagen", "2024-04-02T00:00"),
+        (spring, "in anderthalb Tagen", "2024-04-01T00:00"),
+        (spring, "in 1,5 Wochen", "2024-04-10T00:00"),
+        (spring, "in einer halben Woche", "2024-04-03T00:00"),
+        (autumn, "in 2,5 Tagen", "2024-10-29T00:00"),
+        // 60 elapsed hours back would be 2024-03-29T23:00.
+        ((2024, 4, 1, 12, 0), "vor 2,5 Tagen", "2024-03-30T00:00"),
+        // `und` combines amounts the same way.
+        (spring, "in 2 Tagen und 12 Stunden", "2024-04-02T00:00"),
+        // Hours stay elapsed time: 36 hours from noon, across the lost hour.
+        (spring, "in 36 Stunden", "2024-04-01T01:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn a_relative_sum_overflows_like_a_single_amount() {
+    let provider = JiffProvider::at(utc(2024, 1, 1, 0, 0));
+    let error = provider
+        .parse_expression(parse("in 1000000000000000000,5 Tagen", Language::German).unwrap())
+        .unwrap_err();
+    assert!(
+        matches!(error, TempsError::ArithmeticOverflow { .. }),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn german_heute_and_spoken_times_resolve_to_the_next_reading() {
+    let sunday = |hour| (2026, 12, 6, hour, 0);
+    for (now, input, expected) in [
+        // `heute um halb acht` at 10:00 is this evening, not this morning.
+        (sunday(10), "heute um halb acht", "2026-12-06T19:30"),
+        (sunday(6), "heute um halb acht", "2026-12-06T07:30"),
+        // Both readings passed: still today, never tomorrow morning.
+        (sunday(21), "heute um halb acht", "2026-12-06T19:30"),
+        (sunday(21), "heute um zwölf Uhr", "2026-12-06T12:00"),
+        (sunday(10), "acht Uhr", "2026-12-06T20:00"),
+        (sunday(10), "zehn nach acht", "2026-12-06T20:10"),
+        (sunday(10), "fünf vor halb elf", "2026-12-06T10:25"),
+        (sunday(10), "morgen um zwei Uhr", "2026-12-07T14:00"),
+        (sunday(10), "morgen 15 Uhr", "2026-12-07T15:00"),
+        (sunday(10), "morgen mittags", "2026-12-07T12:00"),
+        (sunday(10), "um 7 Uhr früh", "2026-12-07T07:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+/// A German date with a time has no zone, so it resolves in the pinned zone.
+#[test]
+fn a_german_date_with_a_time_resolves_in_the_pinned_zone() {
+    let now = (2026, 12, 6, 10, 0);
+    for (input, expected) in [
+        ("am 15.03.2024 um 14:30", "2024-03-15T14:30"),
+        ("15. März 2024 um 9 Uhr", "2024-03-15T09:00"),
+        ("am 15. Juli 2024", "2024-07-15T00:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?}");
+    }
+    let provider = JiffProvider::at(at_zone("Europe/Berlin", 2026, 12, 6, 10, 0));
+    let resolved = resolve(&provider, "am 15. Juli 2024 um 12 Uhr", Language::German);
+    assert_eq!(resolved.offset().seconds(), 2 * 3600, "CEST in July");
+}
+
+/// In the repeated hour of a fall-back night, a time whose second pass is
+/// still ahead resolves to that second pass, not to tomorrow or the evening.
+#[test]
+fn a_time_still_ahead_in_a_repeated_hour_is_not_skipped() {
+    // The second 02:15 of 2026-10-25 in Berlin (CET, after the clocks went back).
+    let now: jiff::ZonedDateTime = "2026-10-25T02:15+01:00[Europe/Berlin]".parse().unwrap();
+    let provider = JiffProvider::at(now);
+    for input in ["um 2:30", "halb drei", "heute um halb drei"] {
+        assert_eq!(
+            resolve(&provider, input, Language::German)
+                .strftime("%Y-%m-%dT%H:%M%:z")
+                .to_string(),
+            "2026-10-25T02:30+01:00",
+            "{input:?}"
+        );
+    }
+}
+
+/// `heute Nacht um 1 Uhr` is the coming 01:00, also when said after midnight.
+#[test]
+fn heute_nacht_after_midnight_is_the_coming_night_time() {
+    let sunday = |hour, minute| (2026, 12, 6, hour, minute);
+    for (now, input, expected) in [
+        (sunday(0, 30), "heute Nacht um 1 Uhr", "2026-12-06T01:00"),
+        (sunday(0, 30), "heute Nacht um 3 Uhr", "2026-12-06T03:00"),
+        (sunday(22, 0), "heute Nacht um 1 Uhr", "2026-12-07T01:00"),
+        (sunday(10, 0), "heute Nacht um 23 Uhr", "2026-12-06T23:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+// ===== German round 6: dates, weekdays, `morgen` before dawn, DST gaps =====
+
+/// A wall time the spring-forward gap skips has passed once now's wall time
+/// is past it, even though its shifted instant is still ahead.
+#[test]
+fn a_time_in_a_skipped_hour_counts_as_passed_by_its_wall_time() {
+    // Europe/Berlin springs forward on 2026-03-29 from 02:00 CET to 03:00 CEST.
+    let resolve_at = |now: &str, input: &str| {
+        let now: jiff::ZonedDateTime = now.parse().unwrap();
+        resolve(&JiffProvider::at(now), input, Language::German)
+            .strftime("%Y-%m-%dT%H:%M%:z")
+            .to_string()
+    };
+    let after = "2026-03-29T03:10+02:00[Europe/Berlin]";
+    for (input, expected) in [
+        ("halb drei", "2026-03-29T14:30+02:00"),
+        ("um 2:30", "2026-03-30T02:30+02:00"),
+        ("heute um halb drei", "2026-03-29T14:30+02:00"),
+    ] {
+        assert_eq!(resolve_at(after, input), expected, "{input:?} at 03:10");
+    }
+    // Before the gap the skipped 02:30 is still ahead: the shifted 03:30.
+    let before = "2026-03-29T01:50+01:00[Europe/Berlin]";
+    assert_eq!(resolve_at(before, "um 2:30"), "2026-03-29T03:30+02:00");
+}
+
+/// `morgen` with a time from 04:00, said before 04:00, is the coming morning.
+#[test]
+fn morgen_before_dawn_is_the_morning_after_the_night() {
+    let sunday = |hour, minute| (2026, 12, 6, hour, minute);
+    for (now, input, expected) in [
+        (sunday(1, 30), "morgen früh", "2026-12-06T08:00"),
+        (sunday(1, 30), "morgen um 7 Uhr", "2026-12-06T07:00"),
+        (sunday(1, 30), "morgen um halb acht", "2026-12-06T07:30"),
+        (sunday(1, 30), "morgen Abend", "2026-12-06T18:00"),
+        (sunday(3, 59), "morgen früh", "2026-12-06T08:00"),
+        // Bare `morgen` and a time before 04:00 stay the calendar tomorrow.
+        (sunday(1, 30), "morgen", "2026-12-07T00:00"),
+        (sunday(1, 30), "morgen um 2 Uhr", "2026-12-07T02:00"),
+        (sunday(4, 0), "morgen früh", "2026-12-07T08:00"),
+        (sunday(10, 0), "morgen um 8", "2026-12-07T08:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn german_weekday_modifiers_and_days_from_today() {
+    // Sunday 2026-12-06, 10:00.
+    let sunday = (2026, 12, 6, 10, 0);
+    let monday = (2026, 12, 7, 10, 0);
+    for (now, input, expected) in [
+        (sunday, "übernächsten Montag", "2026-12-14T00:00"),
+        (monday, "übernächsten Montag", "2026-12-21T00:00"),
+        (monday, "am uebernaechsten Montag", "2026-12-21T00:00"),
+        (sunday, "vorigen Freitag", "2026-12-04T00:00"),
+        (sunday, "Freitag nächste Woche", "2026-12-11T00:00"),
+        (monday, "nächste Woche Freitag", "2026-12-18T00:00"),
+        (
+            monday,
+            "am Freitag nächster Woche um 8 Uhr",
+            "2026-12-18T08:00",
+        ),
+        (sunday, "heute in einer Woche", "2026-12-13T00:00"),
+        (sunday, "morgen in einer Woche", "2026-12-14T00:00"),
+        (sunday, "heute in 14 Tagen", "2026-12-20T00:00"),
+        (sunday, "heute in einer Woche um 15 Uhr", "2026-12-13T15:00"),
+        (sunday, "vorgestern in zwei Wochen", "2026-12-18T00:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+    // Past jiff's range: an overflow of the amount, as for `in <n> Tagen`.
+    let provider = JiffProvider::at(utc(2024, 1, 1, 0, 0));
+    for input in [
+        "heute in 2000000000 Tagen",
+        "morgen in 999999999 Tagen um 8 Uhr",
+    ] {
+        let expression = parse(input, Language::German).unwrap();
+        assert!(
+            matches!(
+                provider.parse_expression(expression),
+                Err(TempsError::ArithmeticOverflow { .. })
+            ),
+            "{input:?}"
+        );
+    }
+}
+
+#[test]
+fn a_german_date_without_a_year_is_its_next_occurrence() {
+    // Sunday 2026-12-06, 10:00.
+    let now = (2026, 12, 6, 10, 0);
+    for (input, expected) in [
+        ("am 1. März", "2027-03-01T00:00"),
+        ("am 24.12.", "2026-12-24T00:00"),
+        ("am ersten Januar um halb acht", "2027-01-01T07:30"),
+        // Today counts, unless its time has passed.
+        ("am 6. Dezember", "2026-12-06T00:00"),
+        ("6.12. um 11 Uhr", "2026-12-06T11:00"),
+        ("6.12. um 9 Uhr", "2027-12-06T09:00"),
+        ("am 29. Februar", "2028-02-29T00:00"),
+        ("Freitag, 20 Uhr", "2026-12-11T20:00"),
+        ("1. Jan. 2027 14:30", "2027-01-01T14:30"),
+        ("05.03.27", "2027-03-05T00:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?}");
+    }
+    // 2100 is no leap year: eight years from 2096 to 2104.
+    assert_eq!(
+        berlin((2097, 3, 1, 10, 0), "am 29. Februar"),
+        "2104-02-29T00:00"
+    );
+}
+
+// ===== German round 7: folds, counted nights, week modifiers =====
+
+/// Resolve German `input` at the RFC 9557 instant `now`, as
+/// `YYYY-MM-DDTHH:MM±HH:MM`.
+fn resolve_de_at(now: &str, input: &str) -> String {
+    let now: jiff::ZonedDateTime = now.parse().unwrap();
+    resolve(&JiffProvider::at(now), input, Language::German)
+        .strftime("%Y-%m-%dT%H:%M%:z")
+        .to_string()
+}
+
+/// A date that is today, with a time whose first pass through a repeated
+/// hour is over but whose second is ahead, is that second pass, not next
+/// year's; likewise the evening reading of `heute um …`.
+#[test]
+fn german_dates_and_heute_take_the_second_pass_of_a_fold() {
+    for (now, input, expected) in [
+        // Berlin falls back on 2026-10-25 from 03:00 CEST to 02:00 CET.
+        (
+            "2026-10-25T02:45+02:00[Europe/Berlin]",
+            "am 25. Oktober um 2:30",
+            "2026-10-25T02:30+01:00",
+        ),
+        (
+            "2026-10-25T02:45+02:00[Europe/Berlin]",
+            "25.10. 02:30",
+            "2026-10-25T02:30+01:00",
+        ),
+        // Santiago falls back at midnight of 2026-04-04/05 to 23:00.
+        (
+            "2026-04-04T23:45-03:00[America/Santiago]",
+            "am 4. April um 23:30",
+            "2026-04-04T23:30-04:00",
+        ),
+        (
+            "2026-04-04T23:45-03:00[America/Santiago]",
+            "heute um halb zwölf",
+            "2026-04-04T23:30-04:00",
+        ),
+        // Lord Howe falls back half an hour at 02:00 on 2026-04-05.
+        (
+            "2026-04-05T01:50+11:00[Australia/Lord_Howe]",
+            "am 5. April um 1:45",
+            "2026-04-05T01:45+10:30",
+        ),
+    ] {
+        assert_eq!(resolve_de_at(now, input), expected, "{input:?} at {now}");
+    }
+}
+
+/// `morgen` said before 04:00 counts from the day after the current night,
+/// for its night and its midnight too, and a week on from it.
+#[test]
+fn german_morgen_before_dawn_keeps_its_night_together() {
+    let sunday = |hour, minute| (2026, 12, 6, hour, minute);
+    for (now, input, expected) in [
+        (sunday(1, 30), "morgen Nacht um 11 Uhr", "2026-12-06T23:00"),
+        (sunday(1, 30), "morgen Nacht um 1 Uhr", "2026-12-07T01:00"),
+        (sunday(1, 30), "morgen Nacht um 12", "2026-12-07T00:00"),
+        (sunday(1, 30), "morgen um Mitternacht", "2026-12-07T00:00"),
+        (
+            sunday(1, 30),
+            "morgen in einer Woche um 8 Uhr",
+            "2026-12-13T08:00",
+        ),
+        (sunday(1, 30), "morgen in einer Woche", "2026-12-14T00:00"),
+        (sunday(10, 0), "morgen Nacht um 1 Uhr", "2026-12-08T01:00"),
+        (sunday(10, 0), "morgen um Mitternacht", "2026-12-08T00:00"),
+        (
+            sunday(10, 0),
+            "morgen in einer Woche um 8 Uhr",
+            "2026-12-14T08:00",
+        ),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn german_week_modifiers_and_days_before_today() {
+    // Sunday 2026-12-06 and Wednesday 2026-12-09, 10:00.
+    let sunday = (2026, 12, 6, 10, 0);
+    let wednesday = (2026, 12, 9, 10, 0);
+    for (now, input, expected) in [
+        (sunday, "Freitag letzte Woche", "2026-11-27T00:00"),
+        (wednesday, "letzte Woche Freitag", "2026-12-04T00:00"),
+        (wednesday, "Freitag voriger Woche", "2026-12-04T00:00"),
+        (wednesday, "übernächste Woche Freitag", "2026-12-25T00:00"),
+        (wednesday, "Freitag übernächster Woche", "2026-12-25T00:00"),
+        (sunday, "heute vor einer Woche", "2026-11-29T00:00"),
+        (sunday, "gestern vor einer Woche", "2026-11-28T00:00"),
+        (sunday, "heute vor 14 Tagen um 9 Uhr", "2026-11-22T09:00"),
+        (
+            sunday,
+            "Freitag, den 11.12.2026 um 14 Uhr",
+            "2026-12-11T14:00",
+        ),
+        (sunday, "in einem Vierteljahr", "2027-03-06T10:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+/// Near the end of jiff's range a date's next occurrence is out of range,
+/// not an invalid date.
+#[test]
+fn a_german_date_past_jiffs_last_year_is_out_of_range() {
+    let provider = JiffProvider::at(at_zone("Europe/Berlin", 9999, 12, 30, 21, 0));
+    for input in ["am 1. Januar", "29.02."] {
+        let expression = parse(input, Language::German).unwrap();
+        let error = provider.parse_expression(expression).unwrap_err();
+        assert!(
+            matches!(error, TempsError::DateCalculationError { .. }),
+            "{input:?}: {error:?}"
+        );
+    }
+}
+
+// ===== German round 8: today's folds, übermorgen's night, week forms, sums =====
+
+/// A day-at-time on today whose first pass through a repeated hour is over
+/// takes the second pass while that is ahead, as a bare time and the 12-hour
+/// form do: two phrasings of one wall time no longer resolve an hour apart.
+#[test]
+fn german_heute_with_a_time_takes_the_second_pass_of_a_fold() {
+    let berlin_fold = "2026-10-25T02:45+02:00[Europe/Berlin]";
+    let santiago_fold = "2026-04-04T23:45-03:00[America/Santiago]";
+    for (now, input, expected) in [
+        (berlin_fold, "heute um 2:30", "2026-10-25T02:30+01:00"),
+        (berlin_fold, "heute um 2:30 Uhr", "2026-10-25T02:30+01:00"),
+        (berlin_fold, "heute um halb drei", "2026-10-25T02:30+01:00"),
+        (berlin_fold, "um 2:30", "2026-10-25T02:30+01:00"),
+        // Not yet passed: the first pass.
+        (berlin_fold, "heute um 2:50", "2026-10-25T02:50+02:00"),
+        (santiago_fold, "heute um 23:30", "2026-04-04T23:30-04:00"),
+        (
+            santiago_fold,
+            "heute Abend um halb zwölf",
+            "2026-04-04T23:30-04:00",
+        ),
+        (
+            santiago_fold,
+            "heute um 11 Uhr abends",
+            "2026-04-04T23:00-04:00",
+        ),
+    ] {
+        assert_eq!(resolve_de_at(now, input), expected, "{input:?} at {now}");
+    }
+}
+
+/// `übermorgen` said before 04:00 counts from the same night as `morgen`.
+#[test]
+fn german_uebermorgen_before_dawn_counts_from_the_night() {
+    let sunday = |hour, minute| (2026, 12, 6, hour, minute);
+    for (now, input, expected) in [
+        (sunday(1, 30), "morgen früh", "2026-12-06T08:00"),
+        (sunday(1, 30), "übermorgen früh", "2026-12-07T08:00"),
+        (sunday(1, 30), "übermorgen um 8 Uhr", "2026-12-07T08:00"),
+        (
+            sunday(1, 30),
+            "übermorgen Nacht um 1 Uhr",
+            "2026-12-08T01:00",
+        ),
+        (
+            sunday(1, 30),
+            "übermorgen um Mitternacht",
+            "2026-12-08T00:00",
+        ),
+        (
+            sunday(1, 30),
+            "morgen in 2 Tagen um 8 Uhr",
+            "2026-12-08T08:00",
+        ),
+        // Bare, or before 04:00, it stays on the calendar.
+        (sunday(1, 30), "übermorgen", "2026-12-08T00:00"),
+        (sunday(1, 30), "übermorgen um 2 Uhr", "2026-12-08T02:00"),
+        (sunday(10, 0), "übermorgen früh", "2026-12-08T08:00"),
+        (
+            sunday(10, 0),
+            "übermorgen um Mitternacht",
+            "2026-12-09T00:00",
+        ),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn german_round_eight_week_forms() {
+    // Sunday 2026-12-06 and Wednesday 2026-12-09, 10:00.
+    let sunday = (2026, 12, 6, 10, 0);
+    let wednesday = (2026, 12, 9, 10, 0);
+    for (now, input, expected) in [
+        (wednesday, "diese Woche Freitag", "2026-12-11T00:00"),
+        (wednesday, "Freitag dieser Woche", "2026-12-11T00:00"),
+        // This week's Monday, already past.
+        (wednesday, "Montag dieser Woche", "2026-12-07T00:00"),
+        (wednesday, "Freitag vergangener Woche", "2026-12-04T00:00"),
+        (wednesday, "Freitag kommender Woche", "2026-12-18T00:00"),
+        (wednesday, "nächste Woche am Freitag", "2026-12-18T00:00"),
+        (wednesday, "vorletzten Freitag", "2026-11-27T00:00"),
+        (wednesday, "Freitag in einer Woche", "2026-12-18T00:00"),
+        (wednesday, "Freitag in 2 Wochen", "2026-12-25T00:00"),
+        (wednesday, "Mittwoch in einer Woche", "2026-12-16T00:00"),
+        (
+            wednesday,
+            "nächste Woche Freitagnacht um 2",
+            "2026-12-19T02:00",
+        ),
+        (
+            sunday,
+            "nächste Woche Sonntagnacht um 2",
+            "2026-12-14T02:00",
+        ),
+        (sunday, "letzte Woche Sonntagnacht um 2", "2026-11-30T02:00"),
+        (wednesday, "nächste Freitagnacht", "2026-12-11T22:00"),
+        (wednesday, "in der Freitagnacht", "2026-12-11T22:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+/// A year and months add up to months, so they clamp once like the
+/// single-unit form; a day fraction folds into the smaller unit after it.
+#[test]
+fn german_sums_merge_like_their_single_unit_forms() {
+    let leap_day = (2028, 2, 29, 10, 0);
+    for (input, single) in [
+        ("in einem Jahr und 6 Monaten", "in 18 Monaten"),
+        ("in einem Jahr und einem Monat", "in 13 Monaten"),
+        ("vor einem Jahr und 2 Monaten", "vor 14 Monaten"),
+        ("in einer Woche und 3 Tagen", "in 10 Tagen"),
+    ] {
+        assert_eq!(
+            berlin(leap_day, input),
+            berlin(leap_day, single),
+            "{input:?}"
+        );
+    }
+    let sunday = (2026, 12, 6, 10, 0);
+    for (input, expected) in [
+        ("in anderthalb Tagen und 3 Stunden", "2026-12-08T01:00"),
+        ("in 1,5 Wochen und 3 Stunden", "2026-12-17T01:00"),
+        ("in 2,5 Tagen und 30 Minuten", "2026-12-08T22:30"),
+        ("in einem Dreivierteljahr", "2027-09-06T10:00"),
+    ] {
+        assert_eq!(berlin(sunday, input), expected, "{input:?}");
+    }
+}
+
+/// At the end of jiff's range, `morgen` read after the night fails like
+/// `morgen` does, whatever the hour, instead of blaming an amount.
+#[test]
+fn german_after_night_past_the_range_fails_like_morgen() {
+    let now: ZonedDateTime = "9999-12-31T10:00+14:00[Pacific/Kiritimati]"
+        .parse()
+        .unwrap();
+    let provider = JiffProvider::at(now);
+    for input in [
+        "morgen um 9 Uhr",
+        "morgen früh",
+        "morgen um 3 Uhr",
+        "morgen",
+    ] {
+        let expression = parse(input, Language::German).unwrap();
+        let error = provider.parse_expression(expression).unwrap_err();
+        assert!(
+            matches!(error, TempsError::DateCalculationError { .. }),
+            "{input:?}: {error:?}"
+        );
+    }
+}
+
+/// A weekday night without a week is the one still running before 04:00 of
+/// its next day, else the next one; a named week keeps week semantics.
+#[test]
+fn german_weekday_night_said_during_it_is_tonight() {
+    // Saturday 2026-12-05.
+    let saturday = |hour, minute| (2026, 12, 5, hour, minute);
+    for (now, input, expected) in [
+        (saturday(1, 30), "Freitagnacht um 2", "2026-12-05T02:00"),
+        (
+            saturday(1, 30),
+            "diese Freitagnacht um 2",
+            "2026-12-05T02:00",
+        ),
+        (
+            saturday(1, 30),
+            "in der Freitagnacht um 2",
+            "2026-12-05T02:00",
+        ),
+        (saturday(3, 59), "Freitagnacht um 2", "2026-12-05T02:00"),
+        (saturday(5, 0), "Freitagnacht um 2", "2026-12-12T02:00"),
+        (
+            (2026, 12, 4, 22, 0),
+            "Freitagnacht um 2",
+            "2026-12-05T02:00",
+        ),
+        ((2026, 12, 6, 1, 0), "Samstagnacht um 2", "2026-12-06T02:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn german_counted_and_before_last_weeks() {
+    let sunday = (2026, 12, 6, 10, 0);
+    for (input, expected) in [
+        ("in einer Woche am Freitag", "2026-12-11T00:00"),
+        ("in 2 Wochen am Freitag", "2026-12-18T00:00"),
+        ("in 3 Wochen am Freitag", "2026-12-25T00:00"),
+        ("vorletzte Woche Freitag", "2026-11-20T00:00"),
+        ("Freitag vorletzter Woche", "2026-11-20T00:00"),
+        ("in einem Vierteljahr und 2 Monaten", "2027-05-06T10:00"),
+        ("am 15. März abends", "2027-03-15T18:00"),
+    ] {
+        assert_eq!(berlin(sunday, input), expected, "{input:?}");
+    }
+}
+
+/// On the Azores the 2026-10-25 fall-back repeats 00:00-00:59; an explicit
+/// day's midnight stays at its first pass.
+#[test]
+fn an_explicit_midnight_in_the_azores_fold_is_not_moved() {
+    let now: ZonedDateTime = "2026-10-25T00:30+00:00[Atlantic/Azores]".parse().unwrap();
+    let provider = JiffProvider::at(now);
+    for (input, language) in [
+        ("heute um 0 Uhr", Language::German),
+        ("gestern um Mitternacht", Language::German),
+        ("Sonntag um 0 Uhr", Language::German),
+        ("today at midnight", Language::English),
+        ("today at 12 am", Language::English),
+    ] {
+        assert_eq!(
+            resolve(&provider, input, language)
+                .strftime("%Y-%m-%dT%H:%M%:z")
+                .to_string(),
+            "2026-10-25T00:00+00:00",
+            "{input:?}"
+        );
+    }
+}
+
+/// At the end of jiff's range a 12-hour time takes the reading that resolves
+/// (in Berlin only 20:00, in Kiritimati only 08:00),
+/// and a bare time out of range is a date calculation error.
+#[test]
+fn german_twelve_hour_time_at_the_range_end() {
+    let kiritimati = |time: &str| -> JiffProvider {
+        JiffProvider::at(
+            format!("9999-12-31T{time}+14:00[Pacific/Kiritimati]")
+                .parse()
+                .unwrap(),
+        )
+    };
+    let show = |provider: &JiffProvider, input| {
+        resolve(provider, input, Language::German)
+            .strftime("%Y-%m-%dT%H:%M")
+            .to_string()
+    };
+    assert_eq!(berlin((9999, 12, 30, 10, 0), "um 8"), "9999-12-30T20:00");
+    assert_eq!(show(&kiritimati("03:30"), "um 8"), "9999-12-31T08:00");
+    // jiff's last instant is 9999-12-31T12:00 here: a time already past
+    // today has no tomorrow.
+    let error = kiritimati("11:00")
+        .parse_expression(parse("um 10 Uhr", Language::German).unwrap())
+        .unwrap_err();
+    assert!(
+        matches!(error, TempsError::DateCalculationError { .. }),
+        "{error:?}"
+    );
+    assert!(parse("in 1,5 Tagen und 12 Stunden", Language::German).is_err());
 }

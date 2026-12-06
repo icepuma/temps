@@ -32,6 +32,7 @@ use thiserror::Error;
 /// This enum represents all possible errors that can occur during
 /// parsing and time calculation operations.
 #[derive(Error, Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum TempsError {
     /// Error that occurs during parsing of time expressions.
     ///
@@ -396,13 +397,16 @@ pub(crate) fn rich_errors_to_temps_error_with_empty_hint(
             .unwrap_or_else(|| input.chars().count())
     };
     let char_len = input.chars().count();
+    // What the report echoes: the input with every character that could act on
+    // a terminal replaced one for one, so character offsets still line up.
+    let shown: String = input.chars().map(visible).collect();
 
     let position = errors
         .first()
         .map(|e| byte_to_char(e.span().start))
         .unwrap_or(0);
 
-    let source = ariadne::Source::from(input);
+    let source = ariadne::Source::from(shown.as_str());
     let mut rendered = String::new();
     for err in &errors {
         let span = err.span();
@@ -410,7 +414,7 @@ pub(crate) fn rich_errors_to_temps_error_with_empty_hint(
         let end = byte_to_char(span.end).max(start + 1).min(char_len.max(1));
         let range = start..end;
         let (headline, detail) = format_rich(err);
-        let report = match Excerpt::cut(input, &source, range.clone()) {
+        let report = match Excerpt::cut(&shown, &source, range.clone()) {
             None => render_report(&source, range, &headline, &detail),
             Some(excerpt) => excerpt.render(&headline, &detail),
         };
@@ -680,6 +684,46 @@ impl Excerpt {
     }
 }
 
+/// `c`, or U+FFFD REPLACEMENT CHARACTER if echoing it could act on a terminal
+/// or reorder the text around it: a C0 or C1 control or DEL (an escape
+/// sequence can set a window title or clear the screen), a bidi embedding,
+/// override, isolate or mark (U+202A..=U+202E, U+2066..=U+2069, U+061C,
+/// U+200E, U+200F), which can make a logged message read differently from what
+/// it contains, or an invisible character (zero-width space and joiners,
+/// word joiner, BOM, soft hyphen, variation selectors, tag characters, Hangul
+/// fillers, interlinear annotation marks), which would hide text or leave the
+/// caret under nothing visible. Tab and the line
+/// terminators are kept: ariadne lays lines out by them.
+fn visible(c: char) -> char {
+    let unsafe_control = c.is_control() && c != '\t' && !LINE_TERMINATORS.contains(&c);
+    let bidi = matches!(
+        c,
+        '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{061C}'
+            | '\u{00AD}'
+            | '\u{180E}'
+            | '\u{034F}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
+    );
+    if unsafe_control || bidi {
+        '\u{FFFD}'
+    } else {
+        c
+    }
+}
+
 /// `text` cut to its first [`MAX_ECHOED_TOKEN`] characters, with `…` marking
 /// a cut.
 fn shorten(text: &str) -> std::borrow::Cow<'_, str> {
@@ -702,8 +746,11 @@ fn format_rich(err: &chumsky::error::Rich<'_, crate::lexer::Token<'_>>) -> (Stri
             // which reads badly inside backticks.
             let found = match err.found() {
                 Some(Token::Space) => "whitespace".to_string(),
-                Some(Token::Word(text) | Token::Number(text)) => format!("`{}`", shorten(text)),
-                Some(token) => format!("`{token}`"),
+                Some(Token::Word(text) | Token::Number(text)) => {
+                    let shown: String = shorten(text).chars().map(visible).collect();
+                    format!("`{shown}`")
+                }
+                Some(Token::Punct(c)) => format!("`{}`", visible(*c)),
                 None => "end of input".to_string(),
             };
 

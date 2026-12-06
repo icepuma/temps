@@ -32,11 +32,16 @@
 //!
 //! ## Month and Year Arithmetic
 //!
-//! This implementation uses chrono's `checked_add_months` and `checked_sub_months`
-//! for proper month/year arithmetic. This handles edge cases correctly:
+//! Month and year offsets move the local wall-clock reading with chrono's
+//! `checked_add_months` / `checked_sub_months`, which clamp to the end of a
+//! shorter month:
 //!
 //! - January 31 + 1 month = February 29 (leap year) or February 28 (non-leap year)
 //! - February 29, 2024 + 1 year = February 28, 2025
+//!
+//! The shifted wall time is then resolved like any other local time, as the
+//! jiff backend does: a time skipped by a daylight-saving gap moves forward by
+//! the gap's width, and a repeated time takes the earlier instant.
 //!
 //! ## Error Handling
 //!
@@ -52,8 +57,7 @@
 //!   reading is out of range reports it for every expression that reads the
 //!   pin, even where the result itself would be in range.
 //! - `DateCalculationError`: Date arithmetic that has no single result, such
-//!   as a month or year offset that lands on a local time skipped or repeated
-//!   by a daylight-saving transition, or a negative relative amount
+//!   as a negative relative amount
 //! - `AmbiguousTime`: Local times that cannot be resolved to an instant
 //! - `InvalidDate`/`InvalidTime`: Components that are out of valid ranges
 //!
@@ -77,7 +81,7 @@
 
 use chrono::{
     DateTime, Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta,
-    TimeZone, Utc,
+    TimeZone, Timelike, Utc,
 };
 use temps_core::{
     DayReference, Direction, Language, Result, TempsError, Time, TimeExpression, TimeParser,
@@ -85,8 +89,8 @@ use temps_core::{
     constants::{DAYS_PER_WEEK, MONTHS_PER_YEAR},
     errors::*,
     time_utils::{
-        calculate_timezone_offset_seconds, calculate_weekday_offset, convert_12_to_24_hour,
-        is_valid_time, is_valid_timezone_offset,
+        after_night, calculate_timezone_offset_seconds, calculate_weekday_offset,
+        convert_12_to_24_hour, is_valid_time, is_valid_timezone_offset,
     },
 };
 
@@ -154,7 +158,11 @@ fn last_local_instant() -> Result<DateTime<Local>> {
 ///   same forward shift jiff performs.
 /// * An **`Ambiguous`** local time (a DST fall-back fold) maps to two instants.
 ///   chrono's `LocalResult::Ambiguous` is not ordered by instant — `.earliest()`
-///   can hand back the *later* one — so choose explicitly by comparison.
+///   can hand back the *later* one — so choose explicitly by comparison. It
+///   also reports the wall time that *ends* a fold (`02:00` in
+///   `America/New_York` on a fall-back night) as ambiguous, with a second
+///   candidate under the old offset that the zone never shows; candidates
+///   whose instant does not read back as the same wall time are dropped.
 /// * **`None`** is the ordinary report for a nonexistent local time (a
 ///   spring-forward gap). jiff shifts such a time forward by the gap's own
 ///   width; interpreting the civil time with the offset in force *before* the
@@ -176,46 +184,99 @@ fn resolve_local(naive: NaiveDateTime) -> Result<DateTime<Local>> {
     let resolved = match naive.and_local_timezone(Local) {
         LocalResult::Single(dt) => Utc.from_utc_datetime(&dt.naive_utc()).with_timezone(&Local),
         LocalResult::Ambiguous(a, b) => {
-            if a <= b {
-                a
-            } else {
-                b
+            // chrono reports the wall time at the very end of a fold as
+            // ambiguous too, with a bogus second candidate that keeps the old
+            // offset. Keep only candidates whose instant really reads as
+            // `naive` in this zone.
+            let real = |dt: &DateTime<Local>| {
+                Local.offset_from_utc_datetime(&dt.naive_utc()) == *dt.offset()
+            };
+            match (real(&a), real(&b)) {
+                (true, true) => a.min(b),
+                (true, false) => a,
+                (false, true) => b,
+                (false, false) => resolve_gap(naive)?,
             }
         }
-        LocalResult::None => {
-            let mut pre_gap_offset = None;
-            for days in 1..=3 {
-                // Looking back past the first date chrono can name means the
-                // time is at the start of its range, not in a gap.
-                let probe = naive
-                    .checked_sub_days(Days::new(days))
-                    .ok_or_else(result_out_of_range)?;
-                if let Some(dt) = probe.and_local_timezone(Local).earliest() {
-                    pre_gap_offset = Some(*dt.offset());
-                    break;
-                }
-            }
-            let pre_gap_offset =
-                pre_gap_offset.ok_or_else(|| TempsError::ambiguous_time(ERR_AMBIGUOUS_TIME))?;
-            // With the offset known, only the end of the range can stop this.
-            let utc = naive
-                .checked_sub_offset(pre_gap_offset)
-                .ok_or_else(result_out_of_range)?;
-            Utc.from_utc_datetime(&utc).with_timezone(&Local)
-        }
+        LocalResult::None => resolve_gap(naive)?,
     };
     local_in_range(resolved).ok_or_else(result_out_of_range)
 }
 
-/// The civil date `day_ref` names, counted in calendar days from `today`.
+/// The second instant of `dt`'s wall time, when that wall time falls in a
+/// fall-back fold and `dt` is the first (as [`resolve_local`] picks).
+fn later_in_fold(dt: DateTime<Local>) -> Option<DateTime<Local>> {
+    use chrono::offset::LocalResult;
+
+    let LocalResult::Ambiguous(a, b) = dt.naive_local().and_local_timezone(Local) else {
+        return None;
+    };
+    let later = a.max(b);
+    // Skip chrono's bogus candidate at the very end of a fold (see `resolve_local`).
+    let real = Local.offset_from_utc_datetime(&later.naive_utc()) == *later.offset();
+    (real && later > dt)
+        .then(|| local_in_range(later))
+        .flatten()
+}
+
+/// Resolve a local time that chrono cannot place (a spring-forward gap) by
+/// reading it with the offset in force before the gap; see [`resolve_local`].
+fn resolve_gap(naive: NaiveDateTime) -> Result<DateTime<Local>> {
+    let mut pre_gap_offset = None;
+    for days in 1..=3 {
+        // Looking back past the first date chrono can name means the
+        // time is at the start of its range, not in a gap.
+        let probe = naive
+            .checked_sub_days(Days::new(days))
+            .ok_or_else(result_out_of_range)?;
+        if let Some(dt) = probe.and_local_timezone(Local).earliest() {
+            pre_gap_offset = Some(*dt.offset());
+            break;
+        }
+    }
+    let pre_gap_offset =
+        pre_gap_offset.ok_or_else(|| TempsError::ambiguous_time(ERR_AMBIGUOUS_TIME))?;
+    // With the offset known, only the end of the range can stop this.
+    let utc = naive
+        .checked_sub_offset(pre_gap_offset)
+        .ok_or_else(result_out_of_range)?;
+    Ok(Utc.from_utc_datetime(&utc).with_timezone(&Local))
+}
+
+/// The error for a temps-core variant this backend does not handle. The temps
+/// crates pin each other to one exact version, so this cannot happen in
+/// practice; the enums are `#[non_exhaustive]` and the backend must still
+/// answer something.
+fn unsupported(what: &impl std::fmt::Debug) -> TempsError {
+    TempsError::unsupported_operation(format!("{what:?}"))
+}
+
+/// Whether `resolved`, the instant for the wall time `requested`, has passed
+/// at `now`. A wall time a spring-forward gap skips (so `resolved` reads
+/// later) has passed iff it is before now's wall time: at 03:10, just after
+/// the gap, 02:30 has passed even though its shifted 03:30 has not.
+fn has_passed(resolved: DateTime<Local>, requested: NaiveDateTime, now: DateTime<Local>) -> bool {
+    if resolved.naive_local() == requested {
+        resolved < now
+    } else {
+        requested < now.naive_local()
+    }
+}
+
+/// The civil date `day_ref` names, counted in calendar days from `now`'s
+/// local date.
 ///
 /// Only the date is computed; turning it into an instant is left to the
 /// caller, so a day-at-time expression never resolves a midnight it was not
 /// asked for. On chrono's first date, east of UTC, that midnight is before the
 /// first UTC instant even though the afternoon is not.
-fn day_reference_date(today: NaiveDate, day_ref: DayReference) -> Result<NaiveDate> {
+fn day_reference_date(now: NaiveDateTime, day_ref: DayReference) -> Result<NaiveDate> {
+    let today = now.date();
     let days = match day_ref {
         DayReference::Today => 0,
+        DayReference::DaysFromToday(days) => i64::from(days),
+        // Before 04:00 the day after the current night is today.
+        DayReference::AfterNight(days) => i64::from(days) - i64::from(now.hour() < 4),
         DayReference::Yesterday => -1,
         DayReference::Tomorrow => 1,
         DayReference::DayBeforeYesterday => -2,
@@ -233,8 +294,13 @@ fn day_reference_date(today: NaiveDate, day_ref: DayReference) -> Result<NaiveDa
 
             let current_offset = i64::from(today.weekday().num_days_from_monday());
             let target_offset = i64::from(target_weekday.num_days_from_monday());
-            calculate_weekday_offset(current_offset, target_offset, modifier)
+            calculate_weekday_offset(
+                current_offset,
+                target_offset,
+                after_night(modifier, now.hour() < 4),
+            )
         }
+        other => return Err(unsupported(&other)),
     };
 
     let step = Days::new(days.unsigned_abs());
@@ -265,24 +331,16 @@ fn shift_months(
     months: Months,
     direction: Direction,
 ) -> Result<DateTime<Local>> {
-    let shifted = match direction {
-        Direction::Past => now.checked_sub_months(months),
-        Direction::Future => now.checked_add_months(months),
+    // Shift the wall-clock reading and resolve it like any other local time,
+    // so a result in a gap or fold gets the same treatment as jiff gives it.
+    let naive = match direction {
+        Direction::Past => now.naive_local().checked_sub_months(months),
+        Direction::Future => now.naive_local().checked_add_months(months),
     };
-    shifted.ok_or_else(|| {
-        // chrono answers `None` both for a result outside its range and for a
-        // wall-clock time on the target date that a daylight-saving transition
-        // skips or repeats. Only the first is an overflow; tell them apart by
-        // redoing the arithmetic on the naive local reading.
-        let naive = match direction {
-            Direction::Past => now.naive_local().checked_sub_months(months),
-            Direction::Future => now.naive_local().checked_add_months(months),
-        };
-        match naive.map(resolve_local) {
-            None | Some(Err(TempsError::ArithmeticOverflow { .. })) => amount_out_of_range(),
-            Some(_) => TempsError::date_calculation(ERR_DATE_CALC_INVALID),
-        }
-    })
+    match naive.map(resolve_local) {
+        None | Some(Err(TempsError::ArithmeticOverflow { .. })) => Err(amount_out_of_range()),
+        Some(result) => result,
+    }
 }
 
 /// Chrono-based implementation of the TimeParser trait.
@@ -467,6 +525,15 @@ impl TimeParser for ChronoProvider {
                         abs.second.unwrap_or(0),
                     ));
                 }
+                // The parser caps this field; a hand-built value past it is not a
+                // nanosecond of this second (chrono would read it as a leap second).
+                if abs.nanosecond.is_some_and(|ns| ns > 999_999_999) {
+                    return Err(TempsError::invalid_time(
+                        abs.hour.unwrap_or(0),
+                        abs.minute.unwrap_or(0),
+                        abs.second.unwrap_or(0),
+                    ));
+                }
 
                 let datetime = if let Some(hour) = abs.hour {
                     // Default only the components below the one supplied.
@@ -505,6 +572,7 @@ impl TimeParser for ChronoProvider {
                                 .ok_or_else(|| TempsError::ambiguous_time(ERR_AMBIGUOUS_TIME))?
                                 .with_timezone(&Local)
                         }
+                        Some(other) => return Err(unsupported(other)),
                         None => {
                             // No timezone specified, treat as local time
                             resolve_local(naive_dt)?
@@ -521,19 +589,112 @@ impl TimeParser for ChronoProvider {
                 Ok(datetime)
             }
             TimeExpression::Day(day_ref) => {
-                let date = day_reference_date(self.local_now()?.date_naive(), day_ref)?;
+                let date = day_reference_date(self.local_now()?.naive_local(), day_ref)?;
                 resolve_local(date.and_time(NaiveTime::MIN))
             }
             TimeExpression::Time(time) => {
+                // A bare time means its next occurrence: today if it has not
+                // passed yet, otherwise tomorrow.
                 let wall = wall_time(&time)?;
-                resolve_local(self.local_now()?.date_naive().and_time(wall))
+                let now = self.local_now()?;
+                let requested = now.date_naive().and_time(wall);
+                let today = resolve_local(requested)?;
+                if !has_passed(today, requested, now) {
+                    Ok(today)
+                } else if let Some(later) = later_in_fold(today).filter(|later| *later >= now) {
+                    // The first pass through a repeated hour is over; the second is ahead.
+                    Ok(later)
+                } else {
+                    self.parse_expression(TimeExpression::DayTime(temps_core::DayTime {
+                        day: DayReference::Tomorrow,
+                        time,
+                    }))
+                }
+            }
+            TimeExpression::TwelveHourTime(time) => {
+                // Both readings resolve as bare times; the earlier comes next.
+                let am = Time {
+                    hour: time.hour % 12,
+                    meridiem: None,
+                    ..time
+                };
+                let pm = Time {
+                    hour: am.hour + 12,
+                    ..am
+                };
+                // At either end of the range one reading may not resolve:
+                // the other then comes next. Only if neither does is it an
+                // error, the a.m. reading's.
+                match (
+                    self.parse_expression(TimeExpression::Time(am)),
+                    self.parse_expression(TimeExpression::Time(pm)),
+                ) {
+                    (Ok(am), Ok(pm)) => Ok(am.min(pm)),
+                    (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
+                    (Err(error), Err(_)) => Err(error),
+                }
+            }
+            TimeExpression::TwelveHourToday(time) => {
+                // Today's a.m. reading if it is still ahead, else the p.m. one.
+                let am = Time {
+                    hour: time.hour % 12,
+                    meridiem: None,
+                    ..time
+                };
+                let today = |time| {
+                    self.parse_expression(TimeExpression::DayTime(temps_core::DayTime {
+                        day: DayReference::Today,
+                        time,
+                    }))
+                };
+                let evening = Time {
+                    hour: am.hour + 12,
+                    ..am
+                };
+                // At the start of the range the morning may not resolve; the
+                // evening then still can.
+                let morning = match today(am) {
+                    Ok(morning) => morning,
+                    Err(error) => return today(evening).map_err(|_| error),
+                };
+                let now = self.local_now()?;
+                let requested = now.date_naive().and_time(wall_time(&am)?);
+                if !has_passed(morning, requested, now) {
+                    Ok(morning)
+                } else if let Some(later) = later_in_fold(morning).filter(|later| *later >= now) {
+                    Ok(later)
+                } else {
+                    let evening = today(evening)?;
+                    // The evening's second pass through a repeated hour, if
+                    // that is still ahead; otherwise the evening, even passed.
+                    Ok(later_in_fold(evening)
+                        .filter(|later| evening < now && *later >= now)
+                        .unwrap_or(evening))
+                }
+            }
+            TimeExpression::RelativeSum([first, second]) => {
+                let first = self.parse_expression(TimeExpression::Relative(first))?;
+                Self::at(first)
+                    .parse_expression(TimeExpression::Relative(second))
+                    .map_err(blame_amount)
             }
             TimeExpression::DayTime(day_time) => {
                 // Only the requested wall time is resolved to an instant. Going
                 // through the day's midnight first would fail on a day whose
                 // midnight is out of range even though the time itself is not.
-                let date = day_reference_date(self.local_now()?.date_naive(), day_time.day)?;
-                resolve_local(date.and_time(wall_time(&day_time.time)?))
+                let now = self.local_now()?;
+                let date = day_reference_date(now.naive_local(), day_time.day)?;
+                let resolved = resolve_local(date.and_time(wall_time(&day_time.time)?))?;
+                // Today, past the first pass through a repeated hour: the
+                // second pass, if that is still ahead.
+                Ok(later_in_fold(resolved)
+                    .filter(|later| {
+                        // An explicit day's 00:00 is its first instant, even
+                        // where a fold repeats midnight.
+                        let midnight = resolved.naive_local().time() == NaiveTime::MIN;
+                        !midnight && date == now.date_naive() && resolved < now && *later >= now
+                    })
+                    .unwrap_or(resolved))
             }
             TimeExpression::LaterToday => {
                 let now = self.local_now()?;
@@ -567,6 +728,44 @@ impl TimeParser for ChronoProvider {
                     .ok_or_else(|| TempsError::date_calculation(ERR_MIDNIGHT_FAILED))
                     .and_then(resolve_local)
             }
+            TimeExpression::YearlessDate { day, month, time } => {
+                let now = self.local_now()?;
+                let today = now.date_naive();
+                let wall = time.as_ref().map(wall_time).transpose()?;
+                // 29 February recurs at most 8 years apart (2096, then 2104).
+                for offset in 0..=8 {
+                    let Some(date) = today.year().checked_add(offset).and_then(|year| {
+                        NaiveDate::from_ymd_opt(year, u32::from(month), u32::from(day))
+                    }) else {
+                        continue;
+                    };
+                    if date < today {
+                        continue;
+                    }
+                    let requested = date.and_time(wall.unwrap_or(NaiveTime::MIN));
+                    let resolved = resolve_local(requested)?;
+                    if wall.is_some() && date == today && has_passed(resolved, requested, now) {
+                        // The second pass through a repeated hour may still be ahead.
+                        if let Some(later) = later_in_fold(resolved).filter(|later| *later >= now) {
+                            return Ok(later);
+                        }
+                        continue;
+                    }
+                    return Ok(resolved);
+                }
+                // A real date whose next occurrence chrono cannot name is out
+                // of range, not invalid.
+                if temps_core::time_utils::is_valid_calendar_date(2000, month, day) {
+                    Err(result_out_of_range())
+                } else {
+                    Err(TempsError::invalid_date(
+                        u16::try_from(today.year()).unwrap_or(0),
+                        month,
+                        day,
+                    ))
+                }
+            }
+            other => Err(unsupported(&other)),
         }
     }
 }
@@ -610,8 +809,7 @@ impl TimeParser for ChronoProvider {
 /// - The result is outside the range chrono can represent, whatever produced
 ///   it: a relative amount of any unit, a day reference or a time of day
 ///   ([`TempsError::ArithmeticOverflow`])
-/// - Date arithmetic has no single result, such as a month or year offset
-///   that lands on a local time a daylight-saving transition skips or repeats
+/// - Date arithmetic has no single result, such as a negative relative amount
 ///   ([`TempsError::DateCalculationError`])
 /// - The resulting local time cannot be resolved to an instant
 ///   ([`TempsError::AmbiguousTime`])

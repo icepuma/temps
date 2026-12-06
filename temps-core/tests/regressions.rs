@@ -89,7 +89,7 @@ fn this_weekend_and_next_weekend_are_different_references() {
         next,
         TimeExpression::Day(DayReference::Weekday {
             day: Weekday::Saturday,
-            modifier: Some(WeekdayModifier::Next),
+            modifier: Some(WeekdayModifier::NextWeek),
         })
     );
     assert_ne!(
@@ -108,7 +108,7 @@ fn this_and_next_weekend_resolve_to_different_days_when_asked_on_a_sunday() {
     let saturday = 5;
 
     let this = calculate_weekday_offset(sunday, saturday, Some(WeekdayModifier::This));
-    let next = calculate_weekday_offset(sunday, saturday, Some(WeekdayModifier::Next));
+    let next = calculate_weekday_offset(sunday, saturday, Some(WeekdayModifier::NextWeek));
 
     assert_eq!(
         this, -1,
@@ -116,6 +116,27 @@ fn this_and_next_weekend_resolve_to_different_days_when_asked_on_a_sunday() {
     );
     assert_eq!(next, 6, "`next weekend` on a Sunday is six days out");
     assert_ne!(this, next);
+}
+
+/// `next weekend` is the Saturday of the *following* Monday-to-Sunday week,
+/// exactly seven days after `this weekend`, whatever day it is asked on. It
+/// used to share `next saturday`'s rule, which made it the same day as `this
+/// weekend` from Monday through Friday. Both backends resolve the modifier
+/// through `calculate_weekday_offset`, so pinning it here covers both.
+#[test]
+fn next_weekend_is_a_week_after_this_weekend_on_every_weekday() {
+    let saturday = 5;
+    for today in 0..7 {
+        let this = calculate_weekday_offset(today, saturday, Some(WeekdayModifier::This));
+        let next = calculate_weekday_offset(today, saturday, Some(WeekdayModifier::NextWeek));
+        assert_eq!(this, saturday - today, "this weekend, asked on day {today}");
+        assert_eq!(next, this + 7, "next weekend, asked on day {today}");
+    }
+    // `next saturday` keeps its own rule: the next Saturday after today.
+    assert_eq!(
+        calculate_weekday_offset(0, saturday, Some(WeekdayModifier::Next)),
+        5
+    );
 }
 
 /// The unmodified weekday keeps its own rule (the next occurrence, today
@@ -237,7 +258,8 @@ fn german_modifiers_parse_whatever_their_case() {
 /// other must accept too, including uppercased umlauts (`ä` -> `Ä`).
 #[test]
 fn german_next_and_last_accept_the_same_cases() {
-    for case in ["NÄCHSTE MO", "nächste Mo", "Nächste MO"] {
+    // The weekday abbreviation is capitalised like its noun (`Mo`, not `MO`).
+    for case in ["NÄCHSTEN Mo", "nächsten Mo", "Nächsten Mo"] {
         assert_eq!(
             parse_de(case),
             TimeExpression::Day(DayReference::Weekday {
@@ -247,7 +269,7 @@ fn german_next_and_last_accept_the_same_cases() {
             "mismatch for {case:?}"
         );
     }
-    for case in ["LETZTE MO", "letzte Mo", "Letzte MO"] {
+    for case in ["LETZTEN Mo", "letzten Mo", "Letzten Mo"] {
         assert_eq!(
             parse_de(case),
             TimeExpression::Day(DayReference::Weekday {
@@ -989,8 +1011,8 @@ fn a_miscased_german_noun_is_rejected_with_a_capitalisation_hint() {
 }
 
 /// The hint is for real nouns only. A word that is no noun in any case keeps
-/// the plain category diagnostic, and correctly cased nouns and the
-/// case-insensitive abbreviations still parse.
+/// the plain category diagnostic, and correctly cased nouns and
+/// abbreviations still parse.
 #[test]
 fn the_capitalisation_hint_changes_no_verdict() {
     for input in ["nächsten Blah", "in 5 Blah", "nächsten Montg", "blah"] {
@@ -1004,11 +1026,11 @@ fn the_capitalisation_hint_changes_no_verdict() {
     for input in [
         "nächsten Montag",
         "Montag",
-        "nächsten MO",
+        "nächsten Mo",
         "in 5 Minuten",
-        "in 5 MIN",
+        "in 5 Min",
         "vor 2 Tagen",
-        "in 3 STD",
+        "in 3 Std",
     ] {
         assert!(
             parse(input, Language::German).is_ok(),
@@ -1018,4 +1040,168 @@ fn the_capitalisation_hint_changes_no_verdict() {
 
     // English has no case rule, so it is untouched.
     assert!(parse("next MONDAY", Language::English).is_ok());
+}
+
+// ===== Validation errors keep their own message =====
+
+/// A value that has the right shape but is out of range — Feb 30, hour 24, a
+/// 13 o'clock `pm` — is reported as such, at the start of the offending
+/// value. The check used to fail the whole alternative, so the error that
+/// survived was some sibling rule's "expected whitespace, found `-`".
+#[test]
+fn an_out_of_range_value_is_reported_as_invalid_not_as_unexpected() {
+    for (input, lang, reason, position) in [
+        ("2024-02-30", Language::English, "invalid calendar date", 0),
+        ("2024-13-01", Language::German, "invalid calendar date", 0),
+        ("24:00", Language::English, "invalid time", 0),
+        ("12:60", Language::English, "invalid time", 0),
+        ("13:00 pm", Language::English, "invalid time", 0),
+        ("0 am", Language::English, "invalid time", 0),
+        ("31/02/2024", Language::English, "invalid calendar date", 0),
+        ("30.02.2024", Language::German, "invalid calendar date", 0),
+        ("25:00", Language::German, "invalid time", 0),
+        ("tomorrow at 25:00", Language::English, "invalid time", 12),
+        (
+            "tomorrow at 13:00 pm",
+            Language::English,
+            "invalid time",
+            12,
+        ),
+        ("morgen um 25:00", Language::German, "invalid time", 10),
+        ("half past 25", Language::English, "hour must be 0-23", 10),
+    ] {
+        let (message, pos) = parse_error(input, lang);
+        assert!(
+            message.contains(reason) && !message.contains("expected"),
+            "{input:?} should say {reason:?}:\n{message}"
+        );
+        assert_eq!(pos, Some(position), "position for {input:?}");
+    }
+}
+
+/// An integer too large for an `i64` says so. The label on the number rule
+/// used to turn the overflow into "expected number, found end of input".
+#[test]
+fn an_overlong_number_is_reported_as_too_large() {
+    for (input, lang) in [
+        ("in 9223372036854775808 seconds", Language::English),
+        ("in 9223372036854775808 Sekunden", Language::German),
+    ] {
+        let (message, pos) = parse_error(input, lang);
+        assert!(
+            message.contains("number too large") && !message.contains("end of input"),
+            "{input:?}:\n{message}"
+        );
+        assert_eq!(pos, Some(3), "position for {input:?}");
+    }
+}
+
+/// Every rule a diagnostic can name has a label: no "expected something
+/// else", and whitespace is listed once, not as both `'whitespace'` and
+/// `whitespace`.
+#[test]
+fn diagnostics_name_what_they_expected() {
+    for (input, lang, expected) in [
+        (
+            "tomorrow at x",
+            Language::English,
+            "expected time of day, found `x`",
+        ),
+        (
+            "morgen um x",
+            Language::German,
+            "expected Uhrzeit, found `x`",
+        ),
+        (
+            "3:30x",
+            Language::English,
+            "expected one of ':', whitespace, am/pm or end of input, found `x`",
+        ),
+    ] {
+        let (message, _) = parse_error(input, lang);
+        assert!(message.contains(expected), "{input:?}:\n{message}");
+        assert!(!message.contains("something else"), "{input:?}:\n{message}");
+        assert!(!message.contains("'whitespace'"), "{input:?}:\n{message}");
+    }
+}
+
+/// Terminal control sequences and bidi overrides in the input are echoed as
+/// U+FFFD, one for one so the underline stays under the right column. The
+/// error's `input` field keeps the original text.
+#[test]
+fn control_characters_in_the_input_are_not_echoed_raw() {
+    let input = "\u{1b}]0;pwned\u{7}\u{1b}[2J\u{202e}now";
+    let err = parse(input, Language::English).expect_err("not a time expression");
+    let rendered = err.to_string();
+    for c in ['\u{1b}', '\u{7}', '\u{202e}'] {
+        assert!(!rendered.contains(c), "{c:?} echoed raw:\n{rendered}");
+    }
+    assert!(rendered.contains("\u{fffd}]0;pwned\u{fffd}\u{fffd}[2J\u{fffd}now"));
+    assert!(rendered.contains("found `\u{fffd}`"), "{rendered}");
+    for invisible in [
+        '\u{feff}',
+        '\u{200b}',
+        '\u{200d}',
+        '\u{200f}',
+        '\u{61c}',
+        '\u{ad}',
+        '\u{e0041}',
+        '\u{fe0f}',
+        '\u{3164}',
+        '\u{fff9}',
+    ] {
+        let input = format!("a{invisible}b x");
+        let rendered = parse(&input, Language::English)
+            .expect_err("not a time expression")
+            .to_string();
+        assert!(
+            !rendered.contains(invisible),
+            "{invisible:?} echoed raw:\n{rendered}"
+        );
+    }
+    match err {
+        TempsError::ParseError {
+            input: stored,
+            position,
+            ..
+        } => {
+            assert_eq!(stored, input);
+            assert_eq!(position, Some(0));
+        }
+        other => panic!("unexpected error {other:?}"),
+    }
+
+    // The replacement is one column wide, so the caret lands right under it.
+    let (message, pos) = parse_error("tomorrow at \u{1b}[31m", Language::English);
+    assert_eq!(pos, Some(12));
+    let mut lines = message.lines().skip_while(|l| !l.contains("[31m"));
+    let source_line = lines.next().expect("source line");
+    let caret_line = lines.next().expect("underline");
+    let column = |line: &str, c: char| line.chars().position(|x| x == c);
+    assert_eq!(
+        column(source_line, '\u{fffd}'),
+        column(caret_line, '┬'),
+        "{message}"
+    );
+}
+
+// ===== Non-digit times after `at` =====
+
+/// Every clock time that parses on its own also follows `at`.
+#[test]
+fn named_and_fractional_times_follow_at() {
+    for (input, hour, minute) in [
+        ("tomorrow at noon", 12, 0),
+        ("today at midnight", 0, 0),
+        ("tomorrow at teatime", 16, 0),
+        ("tomorrow at half past 3", 3, 30),
+        ("next monday at quarter to 9", 8, 45),
+    ] {
+        match parse_en(input) {
+            TimeExpression::DayTime(dt) => {
+                assert_eq!((dt.time.hour, dt.time.minute), (hour, minute), "{input:?}");
+            }
+            other => panic!("{input:?} parsed as {other:?}"),
+        }
+    }
 }
