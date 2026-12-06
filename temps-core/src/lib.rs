@@ -1812,7 +1812,7 @@ pub mod language {
 ///   01:00; "Montagmorgen um 20 Uhr" is an error). The day after
 ///   "übermorgen", or after a weekday with "nächsten"/"letzten", has no name,
 ///   so a night time that falls there is rejected
-/// - "<Tag> um Mitternacht" is the midnight that ends the day: "heute um
+/// - "&lt;Tag&gt; um Mitternacht" is the midnight that ends the day: "heute um
 ///   Mitternacht" is tomorrow 00:00, "gestern um Mitternacht" today 00:00.
 ///   After "übermorgen" or a weekday it is rejected, with a hint to write
 ///   e.g. "Dienstag um 0 Uhr"
