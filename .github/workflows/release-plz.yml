@@ -7,10 +7,11 @@ name: Release-plz
 #   so temps-testhelpers goes out before temps-chrono), then tags and creates GitHub releases.
 #   Merging the release PR is what triggers a real publish.
 #
-# Token: PRs opened with the default GITHUB_TOKEN do not trigger other workflows, so CI (the
-# required `build` check) does not run on the release PR. Add a `RELEASE_PLZ_TOKEN` secret
-# (fine-grained PAT with Contents and Pull requests read/write) to get CI on it; without the
-# secret the jobs fall back to GITHUB_TOKEN.
+# Token: the jobs use the default GITHUB_TOKEN. PRs it opens do not trigger other workflows, so
+# CI (the required `build` check) does not run on the release PR and merging it needs the admin
+# bypass. That is accepted: the release PR only bumps versions and changelogs of code that
+# already passed CI on main. For CI there, switch to a GitHub App token
+# (actions/create-github-app-token) without a fallback, so a broken token fails loudly.
 #
 # Publishing uses crates.io trusted publishing: crates-io-auth-action exchanges the job's OIDC
 # token (`id-token: write`) for a short-lived crates.io token, so no registry secret is stored.
@@ -66,7 +67,7 @@ jobs:
         with:
           command: release
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   release-plz-pr:
@@ -88,4 +89,4 @@ jobs:
         with:
           command: release-pr
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
