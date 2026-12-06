@@ -337,37 +337,21 @@ fn amounts_within_span_range_but_beyond_the_calendar_fail_without_panicking() {
             direction,
         }));
         assert!(
-            matches!(result, Err(TempsError::DateCalculationError { .. })),
+            matches!(result, Err(TempsError::OutOfRange { .. })),
             "{amount} years {direction:?} should be rejected by the arithmetic, got {result:?}"
         );
     }
 }
 
-/// Asserts that `error` is a `DateCalculationError` that names the failure
-/// (`site`, a fragment of its message) instead of repeating the variant, and
-/// that it keeps jiff's reason as context.
+/// Asserts that `error` is an `OutOfRange` that names the failure (`site`, a
+/// fragment of its message) and keeps jiff's reason after it.
 fn assert_says_what_failed(input: &str, error: &TempsError, site: &str) {
-    let TempsError::DateCalculationError { message, context } = error else {
-        panic!("{input:?} should be a date calculation error, got {error:?}");
+    let TempsError::OutOfRange { message } = error else {
+        panic!("{input:?} should be an out-of-range error, got {error:?}");
     };
-    assert_ne!(
-        message,
-        temps_core::errors::ERR_DATE_CALC_ERROR,
-        "{input:?} repeats the variant name instead of saying what failed"
-    );
     assert!(
-        message.contains(site) && message.contains("outside the supported range"),
-        "{input:?} should say {site:?} is outside the supported range, got {message:?}"
-    );
-    assert!(
-        context.as_deref().is_some_and(|c| !c.is_empty()),
-        "{input:?} dropped jiff's reason: {error:?}"
-    );
-    assert!(
-        !error
-            .to_string()
-            .contains("Date calculation error: Date calculation error"),
-        "{input:?} renders tautologically: {error}"
+        message.contains(site) && message.contains("outside the supported range: "),
+        "{input:?} should say {site:?} is outside the supported range, with jiff's reason, got {message:?}"
     );
 }
 
@@ -577,9 +561,9 @@ fn day_at_time_on_the_first_representable_day_matches_the_bare_time() {
 }
 
 #[test]
-fn day_at_time_past_either_range_edge_is_a_date_calculation_error() {
+fn day_at_time_past_either_range_edge_is_out_of_range() {
     // A day with a time fails like the day reference alone, not like a bare
-    // time: callers matching on `DateCalculationError` for `tomorrow` get the
+    // time: callers matching on `OutOfRange` for `tomorrow` get the
     // same variant for `tomorrow at 10:00`.
     let near_the_end = JiffProvider::at(utc(9999, 12, 30, 12, 0));
     let near_the_start = JiffProvider::at(just_after_timestamp_min(30, TimeZone::UTC));
@@ -615,7 +599,7 @@ fn day_at_time_past_either_range_edge_is_a_date_calculation_error() {
         let expr = parse(input, language).unwrap_or_else(|e| panic!("{input:?} must parse: {e}"));
         let result = provider.parse_expression(expr);
         assert!(
-            matches!(result, Err(TempsError::DateCalculationError { .. })),
+            matches!(result, Err(TempsError::OutOfRange { .. })),
             "{input:?} should be a date calculation error, got {result:?}"
         );
     }
@@ -630,27 +614,30 @@ fn each_kind_of_out_of_range_result_gets_the_documented_variant() {
     let near_the_start = JiffProvider::at(just_after_timestamp_min(30, TimeZone::UTC));
     let everyday = JiffProvider::at(utc(2024, 3, 15, 10, 30));
 
-    const DATE_CALCULATION: &str = "DateCalculationError";
+    const OUT_OF_RANGE: &str = "OutOfRange";
     const OVERFLOW: &str = "ArithmeticOverflow";
-    const BACKEND: &str = "BackendError";
     let cases = [
         // A day with a time, even when only the time is out of range, and
         // a bare time alike.
-        (&near_the_end, "today at 22:00:01", DATE_CALCULATION),
-        (&near_the_start, "today at 01:00", DATE_CALCULATION),
-        (&near_the_end, "22:00:01", DATE_CALCULATION),
-        (&near_the_start, "01:00", DATE_CALCULATION),
-        (&near_the_end, "tomorrow", DATE_CALCULATION),
-        (&near_the_end, "in 1 day", DATE_CALCULATION),
-        (&near_the_end, "9999-12-30T22:00:01Z", BACKEND),
-        (&near_the_end, "9999-12-30T17:00:01-05:00", BACKEND),
+        (&near_the_end, "today at 22:00:01", OUT_OF_RANGE),
+        (&near_the_start, "today at 01:00", OUT_OF_RANGE),
+        (&near_the_end, "22:00:01", OUT_OF_RANGE),
+        (&near_the_end, "tomorrow", OUT_OF_RANGE),
+        (&near_the_end, "in 1 day", OUT_OF_RANGE),
+        (&near_the_end, "9999-12-30T22:00:01Z", OUT_OF_RANGE),
+        (&near_the_end, "9999-12-30T17:00:01-05:00", OUT_OF_RANGE),
         // The largest amounts a `Span` holds fail in the arithmetic; one more
         // cannot be built at all.
-        (&everyday, "in 19998 years", DATE_CALCULATION),
+        (&everyday, "in 19998 years", OUT_OF_RANGE),
         (&everyday, "in 19999 years", OVERFLOW),
-        (&everyday, "in 7304484 days", DATE_CALCULATION),
+        (&everyday, "in 7304484 days", OUT_OF_RANGE),
         (&everyday, "in 7304485 days", OVERFLOW),
     ];
+    // Before now a bare time has passed whatever its range: tomorrow's.
+    assert_eq!(
+        resolve(&near_the_start, "01:00", Language::English).date(),
+        date(-9999, 1, 3)
+    );
     for (provider, input, variant) in cases {
         let expr =
             parse(input, Language::English).unwrap_or_else(|e| panic!("{input:?} must parse: {e}"));
@@ -658,9 +645,8 @@ fn each_kind_of_out_of_range_result_gets_the_documented_variant() {
             .parse_expression(expr)
             .expect_err("the result is outside jiff's range");
         let actual = match error {
-            TempsError::DateCalculationError { .. } => DATE_CALCULATION,
+            TempsError::OutOfRange { .. } => OUT_OF_RANGE,
             TempsError::ArithmeticOverflow { .. } => OVERFLOW,
-            TempsError::BackendError { .. } => BACKEND,
             other => panic!("{input:?} got an unexpected variant: {other:?}"),
         };
         assert_eq!(actual, variant, "{input:?}");
@@ -724,7 +710,7 @@ fn calendar_arithmetic_into_the_second_before_the_first_instant_fails_cleanly() 
         let expr = parse(input, language).unwrap_or_else(|e| panic!("{input:?} must parse: {e}"));
         let result = provider.parse_expression(expr);
         assert!(
-            matches!(result, Err(TempsError::DateCalculationError { .. })),
+            matches!(result, Err(TempsError::OutOfRange { .. })),
             "{input:?} from {now} lands before Timestamp::MIN, got {result:?}"
         );
     }
@@ -1228,7 +1214,7 @@ fn invalid_programmatic_inputs_are_rejected() {
     });
     assert!(matches!(
         provider.parse_expression(negative_relative),
-        Err(TempsError::DateCalculationError { .. })
+        Err(TempsError::InvalidAmount { amount: -1 })
     ));
 }
 
@@ -1718,7 +1704,7 @@ fn a_german_date_past_jiffs_last_year_is_out_of_range() {
         let expression = parse(input, Language::German).unwrap();
         let error = provider.parse_expression(expression).unwrap_err();
         assert!(
-            matches!(error, TempsError::DateCalculationError { .. }),
+            matches!(error, TempsError::OutOfRange { .. }),
             "{input:?}: {error:?}"
         );
     }
@@ -1873,7 +1859,7 @@ fn german_after_night_past_the_range_fails_like_morgen() {
         let expression = parse(input, Language::German).unwrap();
         let error = provider.parse_expression(expression).unwrap_err();
         assert!(
-            matches!(error, TempsError::DateCalculationError { .. }),
+            matches!(error, TempsError::OutOfRange { .. }),
             "{input:?}: {error:?}"
         );
     }
@@ -1936,7 +1922,7 @@ fn an_explicit_midnight_in_the_azores_fold_is_not_moved() {
         ("heute um 0 Uhr", Language::German),
         ("gestern um Mitternacht", Language::German),
         ("Sonntag um 0 Uhr", Language::German),
-        ("today at midnight", Language::English),
+        ("yesterday at midnight", Language::English),
         ("today at 12 am", Language::English),
     ] {
         assert_eq!(
@@ -1973,9 +1959,176 @@ fn german_twelve_hour_time_at_the_range_end() {
     let error = kiritimati("11:00")
         .parse_expression(parse("um 10 Uhr", Language::German).unwrap())
         .unwrap_err();
-    assert!(
-        matches!(error, TempsError::DateCalculationError { .. }),
-        "{error:?}"
-    );
+    assert!(matches!(error, TempsError::OutOfRange { .. }), "{error:?}");
     assert!(parse("in 1,5 Tagen und 12 Stunden", Language::German).is_err());
+}
+
+/// One variant per condition, the same as the chrono backend's
+/// (`each_condition_has_one_variant` there).
+#[test]
+fn each_condition_has_one_variant() {
+    let near_the_end = JiffProvider::at(utc(9999, 12, 30, 12, 0));
+    let time = |hour| Time {
+        hour,
+        minute: 0,
+        second: 0,
+        meridiem: None,
+    };
+    let cases = [
+        (
+            parse("in 9223372036854775807 years", Language::English).unwrap(),
+            "ArithmeticOverflow",
+        ),
+        (parse("tomorrow", Language::English).unwrap(), "OutOfRange"),
+        (parse("22:00:01", Language::English).unwrap(), "OutOfRange"),
+        (
+            TimeExpression::Date(StandardDate {
+                day: 31,
+                month: 2,
+                year: 2024,
+            }),
+            "InvalidDate",
+        ),
+        (TimeExpression::Time(time(25)), "InvalidTime"),
+        (TimeExpression::TwelveHourTime(time(13)), "InvalidTime"),
+        (TimeExpression::TwelveHourToday(time(0)), "InvalidTime"),
+    ];
+    for (expression, expected) in cases {
+        let error = near_the_end.parse_expression(expression).unwrap_err();
+        let actual = match error {
+            TempsError::ArithmeticOverflow { .. } => "ArithmeticOverflow",
+            TempsError::OutOfRange { .. } => "OutOfRange",
+            TempsError::InvalidDate { .. } => "InvalidDate",
+            TempsError::InvalidTime { .. } => "InvalidTime",
+            other => panic!("{expression:?}: {other:?}"),
+        };
+        assert_eq!(actual, expected, "{expression:?}");
+    }
+    // A year jiff cannot hold is out of range, not invalid.
+    assert!(matches!(
+        JiffProvider::at(utc(2024, 1, 1, 0, 0)).parse_expression(TimeExpression::Date(
+            StandardDate {
+                day: 1,
+                month: 1,
+                year: 10000
+            }
+        )),
+        Err(TempsError::OutOfRange { .. })
+    ));
+}
+
+fn berlin_en(now: (i16, i8, i8, i8, i8), input: &str) -> String {
+    let (y, m, d, hour, minute) = now;
+    let provider = JiffProvider::at(at_zone("Europe/Berlin", y, m, d, hour, minute));
+    resolve(&provider, input, Language::English)
+        .strftime("%Y-%m-%dT%H:%M")
+        .to_string()
+}
+
+/// The English clock readings, parts of the day, week forms and dates,
+/// resolved from Sunday 2026-12-06.
+#[test]
+fn english_forms_resolve_to_the_expected_instant() {
+    let morning = (2026, 12, 6, 10, 0);
+    let late = (2026, 12, 6, 22, 30);
+    for (now, input, expected) in [
+        // A 12-hour time alone or after `today`: whichever reading comes next.
+        (morning, "half past 3", "2026-12-06T15:30"),
+        (late, "half past 3", "2026-12-07T03:30"),
+        (morning, "today at 9", "2026-12-06T21:00"),
+        (morning, "today at half past 11", "2026-12-06T11:30"),
+        // After another day: the daytime reading.
+        (morning, "tomorrow at 9", "2026-12-07T09:00"),
+        (morning, "tomorrow at 5", "2026-12-07T17:00"),
+        (morning, "tomorrow at half past 3", "2026-12-07T15:30"),
+        (morning, "tomorrow 3pm", "2026-12-07T15:00"),
+        (morning, "monday 9am", "2026-12-07T09:00"),
+        // Midnight with a day ends it.
+        (morning, "today at midnight", "2026-12-07T00:00"),
+        (morning, "tomorrow at midnight", "2026-12-08T00:00"),
+        (morning, "midnight tomorrow", "2026-12-08T00:00"),
+        (morning, "noon tomorrow", "2026-12-07T12:00"),
+        // Parts of the day.
+        (morning, "tonight at 9", "2026-12-06T21:00"),
+        (morning, "tonight at 2", "2026-12-07T02:00"),
+        (morning, "this afternoon at 3", "2026-12-06T15:00"),
+        (morning, "tomorrow evening at 8", "2026-12-07T20:00"),
+        (morning, "friday night at 1", "2026-12-12T01:00"),
+        // Weeks and weekdays.
+        (morning, "friday next week", "2026-12-11T00:00"),
+        (morning, "next week friday", "2026-12-11T00:00"),
+        (morning, "friday last week", "2026-11-27T00:00"),
+        (morning, "last weekend", "2026-11-28T00:00"),
+        (morning, "fri", "2026-12-11T00:00"),
+        // Amounts.
+        (morning, "in 1.5 hours", "2026-12-06T11:30"),
+        (morning, "half an hour ago", "2026-12-06T09:30"),
+        (morning, "in 1.5 days", "2026-12-07T22:00"),
+        (morning, "3 days from now", "2026-12-09T10:00"),
+        (morning, "in 5min", "2026-12-06T10:05"),
+        // Dates: a yearless one is the next occurrence.
+        (morning, "march 15 2024", "2024-03-15T00:00"),
+        (morning, "march 15 at 3pm", "2027-03-15T15:00"),
+        (morning, "the 6th of december", "2026-12-06T00:00"),
+        (morning, "15.03.2024", "2024-03-15T00:00"),
+    ] {
+        assert_eq!(berlin_en(now, input), expected, "{input:?} from {now:?}");
+    }
+}
+
+/// Boundaries that a mutated comparison would get wrong: the 04:00 end of a
+/// night, a time that is exactly now, and the evening reading of `heute um`
+/// in a fold.
+#[test]
+fn german_boundaries_resolve_on_the_right_side() {
+    for (now, input, expected) in [
+        // Friday night ends at 04:00 on Saturday.
+        (
+            "2026-12-05T03:59+01:00[Europe/Berlin]",
+            "Freitagnacht um 2",
+            "2026-12-05T02:00+01:00",
+        ),
+        (
+            "2026-12-05T04:00+01:00[Europe/Berlin]",
+            "Freitagnacht um 2",
+            "2026-12-12T02:00+01:00",
+        ),
+        (
+            "2026-12-06T03:59+01:00[Europe/Berlin]",
+            "morgen früh",
+            "2026-12-06T08:00+01:00",
+        ),
+        (
+            "2026-12-06T04:00+01:00[Europe/Berlin]",
+            "morgen früh",
+            "2026-12-07T08:00+01:00",
+        ),
+        // A time that is exactly now has not passed.
+        (
+            "2026-12-06T10:30+01:00[Europe/Berlin]",
+            "heute um 10:30",
+            "2026-12-06T10:30+01:00",
+        ),
+        (
+            "2026-12-06T10:30+01:00[Europe/Berlin]",
+            "heute um halb elf",
+            "2026-12-06T10:30+01:00",
+        ),
+        // 02:30 is skipped on 2026-03-29. Its gap reading, 03:30, is now,
+        // but the wall time it names is behind, so it has passed.
+        (
+            "2026-03-29T03:30+02:00[Europe/Berlin]",
+            "um 2:30",
+            "2026-03-30T02:30+02:00",
+        ),
+        // Santiago falls back at 2026-04-05 00:00 -03 to 23:00 -04; at 20:00
+        // the evening reading of `heute um halb zwölf` is the first 23:30.
+        (
+            "2026-04-04T20:00-03:00[America/Santiago]",
+            "heute um halb zwölf",
+            "2026-04-04T23:30-03:00",
+        ),
+    ] {
+        assert_eq!(resolve_de_at(now, input), expected, "{input:?} at {now}");
+    }
 }

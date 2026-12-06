@@ -48,36 +48,27 @@
 //! All parsing operations return `Result<DateTime<Local>, TempsError>`. Common errors include:
 //!
 //! - `ParseError`: Invalid input that cannot be parsed
-//! - `ArithmeticOverflow`: Any result outside the range chrono can represent,
-//!   about 262,000 years either side of year 0, whatever produced it: a
-//!   relative amount of any unit (`in 300000 years`, `in 100000000 days`), a
-//!   day reference past chrono's first or last date (`tomorrow` on the last
-//!   one), or a time of day that is out of range on one of those dates. A
-//!   provider pinned with [`ChronoProvider::at`] to an instant whose own local
-//!   reading is out of range reports it for every expression that reads the
-//!   pin, even where the result itself would be in range.
-//! - `DateCalculationError`: Date arithmetic that has no single result, such
-//!   as a negative relative amount
-//! - `AmbiguousTime`: Local times that cannot be resolved to an instant
+//! - `OutOfRange`: A result outside the range chrono can represent, about
+//!   262,000 years either side of year 0: a relative amount whose result is
+//!   past it (`in 300000 years`), a day reference past chrono's first or last
+//!   date (`tomorrow` on the last one), or a time of day that is out of range
+//!   on one of those dates. A provider pinned with [`ChronoProvider::at`] to an
+//!   instant whose own local reading is out of range reports it for every
+//!   expression that reads the pin, even where the result itself would be in
+//!   range.
+//! - `ArithmeticOverflow`: A relative amount (or a count of days) longer than
+//!   chrono's whole range, so it fails from any instant
+//!   (`in 9223372036854775807 years`); its `operation` is
+//!   [`ERR_AMOUNT_OUT_OF_RANGE`].
+//! - `InvalidAmount`: A negative relative amount
 //! - `InvalidDate`/`InvalidTime`: Components that are out of valid ranges
 //!
 //! ### Out-of-range results
 //!
-//! The `operation` of an `ArithmeticOverflow` names the cause:
-//!
-//! - [`ERR_AMOUNT_OUT_OF_RANGE`] when a relative amount moved the result out
-//!   of range, or [`ERR_YEAR_OVERFLOW`] for a year count too large to convert
-//!   to months;
-//! - [`ERR_RESULT_OUT_OF_RANGE`] when a day reference or a time of day did,
-//!   with no amount to blame;
-//! - a message of its own when the pinned reference time is out of range.
-//!
-//! The jiff backend does not report these the same way. `JiffProvider`
-//! reports most out-of-range results as `DateCalculationError`, with jiff's
-//! reason as its `context`, and uses `ArithmeticOverflow` only for a relative
-//! amount beyond the range of a jiff `Span`. Code that must recognise an
-//! out-of-range result from either backend cannot go by the variant alone;
-//! the range limits in `JiffProvider`'s documentation list jiff's cases.
+//! Both backends report the same condition with the same variant; only the
+//! ranges differ (jiff's is the years -9999 to 9999). A bare time, a 12-hour
+//! time or a date without a year whose reading today (this year) is out of
+//! range but before now has passed, and resolves to tomorrow's (next year's).
 
 use chrono::{
     DateTime, Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta,
@@ -99,21 +90,39 @@ use temps_core::{
 const ERR_NOW_OUT_OF_RANGE: &str =
     "The reference time's local reading is outside the range chrono can represent";
 
-/// A result outside chrono's range that no relative amount produced.
+/// A result outside chrono's range.
 fn result_out_of_range() -> TempsError {
-    TempsError::arithmetic_overflow(ERR_RESULT_OUT_OF_RANGE)
+    TempsError::out_of_range(ERR_RESULT_OUT_OF_RANGE)
 }
 
-/// A relative amount that moves the result outside chrono's range.
+/// A relative amount longer than chrono's whole range.
 fn amount_out_of_range() -> TempsError {
     TempsError::arithmetic_overflow(ERR_AMOUNT_OUT_OF_RANGE)
 }
 
-/// Report a range failure met while resolving a relative expression as the
-/// relative amount's doing, which it is; other errors pass through.
-fn blame_amount(error: TempsError) -> TempsError {
+/// Whether `amount` of `unit` is longer than chrono's whole range, so that it
+/// cannot be applied from any instant. jiff's `Span` limits draw the same line
+/// for jiff's range.
+fn longer_than_range(amount: i64, unit: TimeUnit) -> bool {
+    let span = NaiveDateTime::MAX.signed_duration_since(NaiveDateTime::MIN);
+    let years = i64::from(NaiveDate::MAX.year()) - i64::from(NaiveDate::MIN.year());
+    let limit = match unit {
+        TimeUnit::Second => span.num_seconds(),
+        TimeUnit::Minute => span.num_minutes(),
+        TimeUnit::Hour => span.num_hours(),
+        TimeUnit::Day => span.num_days(),
+        TimeUnit::Week => span.num_days() / i64::from(DAYS_PER_WEEK),
+        TimeUnit::Month => years * i64::from(MONTHS_PER_YEAR) + 11,
+        _ => years,
+    };
+    amount.unsigned_abs() > limit.unsigned_abs()
+}
+
+/// An out-of-range failure of a relative `amount` of `unit`: the amount's
+/// doing if it is longer than chrono's whole range, else the result's.
+fn classify_range(error: TempsError, amount: i64, unit: TimeUnit) -> TempsError {
     match error {
-        TempsError::ArithmeticOverflow { .. } => amount_out_of_range(),
+        TempsError::OutOfRange { .. } if longer_than_range(amount, unit) => amount_out_of_range(),
         other => other,
     }
 }
@@ -172,9 +181,8 @@ fn last_local_instant() -> Result<DateTime<Local>> {
 ///   chrono answers `None` as well for a local time whose instant would lie
 ///   outside its range, within one zone offset of `NaiveDateTime::MAX` or
 ///   `MIN`. There is no gap there to shift across, so that is reported as
-///   [`TempsError::ArithmeticOverflow`], like every other result chrono cannot
-///   represent, and [`TempsError::AmbiguousTime`] is kept for a local time
-///   that genuinely cannot be resolved.
+///   [`TempsError::OutOfRange`], like every other result chrono cannot
+///   represent.
 ///
 /// Every instant returned has a local reading within chrono's range, so
 /// `date_naive()` on it cannot panic.
@@ -234,8 +242,10 @@ fn resolve_gap(naive: NaiveDateTime) -> Result<DateTime<Local>> {
             break;
         }
     }
-    let pre_gap_offset =
-        pre_gap_offset.ok_or_else(|| TempsError::ambiguous_time(ERR_AMBIGUOUS_TIME))?;
+    // Three days without a local reading: no zone has a gap that wide.
+    let pre_gap_offset = pre_gap_offset.ok_or_else(|| {
+        TempsError::backend_error(format!("no local reading near {naive}"), "chrono")
+    })?;
     // With the offset known, only the end of the range can stop this.
     let utc = naive
         .checked_sub_offset(pre_gap_offset)
@@ -274,6 +284,12 @@ fn day_reference_date(now: NaiveDateTime, day_ref: DayReference) -> Result<Naive
     let today = now.date();
     let days = match day_ref {
         DayReference::Today => 0,
+        DayReference::DaysFromToday(days) if longer_than_range(days.into(), TimeUnit::Day) => {
+            return Err(amount_out_of_range());
+        }
+        DayReference::AfterNight(days) if longer_than_range(days.into(), TimeUnit::Day) => {
+            return Err(amount_out_of_range());
+        }
         DayReference::DaysFromToday(days) => i64::from(days),
         // Before 04:00 the day after the current night is today.
         DayReference::AfterNight(days) => i64::from(days) - i64::from(now.hour() < 4),
@@ -313,6 +329,20 @@ fn day_reference_date(now: NaiveDateTime, day_ref: DayReference) -> Result<Naive
     .ok_or_else(result_out_of_range)
 }
 
+/// A 12-hour time names an hour of 1-12 and no meridiem; anything else is
+/// rejected as [`TempsError::InvalidTime`], as for any other time.
+fn check_twelve_hour(time: &Time) -> Result<()> {
+    if (1..=12).contains(&time.hour) && time.meridiem.is_none() {
+        Ok(())
+    } else {
+        Err(TempsError::invalid_time(
+            time.hour,
+            time.minute,
+            time.second,
+        ))
+    }
+}
+
 /// The wall-clock time `time` names, on the 24-hour clock.
 fn wall_time(time: &Time) -> Result<NaiveTime> {
     let invalid = || TempsError::invalid_time(time.hour, time.minute, time.second);
@@ -337,10 +367,7 @@ fn shift_months(
         Direction::Past => now.naive_local().checked_sub_months(months),
         Direction::Future => now.naive_local().checked_add_months(months),
     };
-    match naive.map(resolve_local) {
-        None | Some(Err(TempsError::ArithmeticOverflow { .. })) => Err(amount_out_of_range()),
-        Some(result) => result,
-    }
+    naive.map_or_else(|| Err(result_out_of_range()), resolve_local)
 }
 
 /// Chrono-based implementation of the TimeParser trait.
@@ -351,9 +378,9 @@ fn shift_months(
 /// ## Range limits
 ///
 /// chrono represents about 262,000 years either side of year 0. Every result
-/// outside that range fails with [`TempsError::ArithmeticOverflow`], whose
-/// message names the cause; see the [crate documentation](crate#out-of-range-results)
-/// for the messages and for how the jiff backend differs.
+/// outside that range fails with [`TempsError::OutOfRange`], and a relative
+/// amount longer than the whole range with [`TempsError::ArithmeticOverflow`];
+/// see the [crate documentation](crate#out-of-range-results).
 ///
 /// ## Example
 ///
@@ -404,7 +431,7 @@ impl ChronoProvider {
     /// `NaiveDateTime::MIN`; the system clock never produces one. Pinned to
     /// such an instant, every expression resolved relative to the pin (`now`,
     /// relative offsets, day references, times of day and `later today`) fails
-    /// with [`TempsError::ArithmeticOverflow`]. That holds even where the result
+    /// with [`TempsError::OutOfRange`]. That holds even where the result
     /// would be in range: from a pin whose local reading would be a few hours
     /// past `NaiveDateTime::MAX`, `10 hours ago` is rejected although its
     /// result has a local reading. The check is on the pin, not on the result.
@@ -420,8 +447,7 @@ impl ChronoProvider {
     /// Every arm that reads the clock goes through this, so none can reach
     /// `date_naive()` or `naive_local()` on a pin that would make them panic.
     fn local_now(&self) -> Result<DateTime<Local>> {
-        local_in_range(self.now())
-            .ok_or_else(|| TempsError::arithmetic_overflow(ERR_NOW_OUT_OF_RANGE))
+        local_in_range(self.now()).ok_or_else(|| TempsError::out_of_range(ERR_NOW_OUT_OF_RANGE))
     }
 }
 
@@ -435,11 +461,9 @@ impl TimeParser for ChronoProvider {
     fn parse_expression(&self, expr: TimeExpression) -> Result<Self::DateTime> {
         match expr {
             TimeExpression::Now => self.local_now(),
-            TimeExpression::Relative(rel) => {
+            TimeExpression::Relative(rel) => (|| -> Result<DateTime<Local>> {
                 if rel.amount < 0 {
-                    return Err(TempsError::date_calculation(
-                        ERR_RELATIVE_AMOUNT_NON_NEGATIVE,
-                    ));
+                    return Err(TempsError::invalid_amount(rel.amount));
                 }
 
                 let now = self.local_now()?;
@@ -460,7 +484,7 @@ impl TimeParser for ChronoProvider {
                         let months_count = rel
                             .amount
                             .checked_mul(MONTHS_PER_YEAR as i64)
-                            .ok_or_else(|| TempsError::arithmetic_overflow(ERR_YEAR_OVERFLOW))?;
+                            .ok_or_else(amount_out_of_range)?;
                         let months = Months::new(
                             months_count.try_into().map_err(|_| amount_out_of_range())?,
                         );
@@ -481,9 +505,9 @@ impl TimeParser for ChronoProvider {
                             Direction::Past => now.date_naive().checked_sub_days(Days::new(days)),
                             Direction::Future => now.date_naive().checked_add_days(Days::new(days)),
                         }
-                        .ok_or_else(amount_out_of_range)?;
+                        .ok_or_else(result_out_of_range)?;
 
-                        resolve_local(date.and_time(now.time())).map_err(blame_amount)
+                        resolve_local(date.and_time(now.time()))
                     }
                     _ => {
                         // Fixed-length units. Use the fallible constructors and a
@@ -505,10 +529,11 @@ impl TimeParser for ChronoProvider {
                         // the local wall clock can run out before it does.
                         shifted
                             .and_then(local_in_range)
-                            .ok_or_else(amount_out_of_range)
+                            .ok_or_else(result_out_of_range)
                     }
                 }
-            }
+            })()
+            .map_err(|error| classify_range(error, rel.amount, rel.unit)),
             TimeExpression::Absolute(abs) => {
                 use chrono::FixedOffset;
 
@@ -569,7 +594,7 @@ impl TimeParser for ChronoProvider {
                             offset
                                 .from_local_datetime(&naive_dt)
                                 .single()
-                                .ok_or_else(|| TempsError::ambiguous_time(ERR_AMBIGUOUS_TIME))?
+                                .ok_or_else(result_out_of_range)?
                                 .with_timezone(&Local)
                         }
                         Some(other) => return Err(unsupported(other)),
@@ -580,10 +605,7 @@ impl TimeParser for ChronoProvider {
                     }
                 } else {
                     // Date only, set time to midnight
-                    let midnight = date
-                        .and_hms_opt(0, 0, 0)
-                        .ok_or_else(|| TempsError::date_calculation(ERR_MIDNIGHT_FAILED))?;
-                    resolve_local(midnight)?
+                    resolve_local(date.and_time(NaiveTime::MIN))?
                 };
 
                 Ok(datetime)
@@ -598,20 +620,31 @@ impl TimeParser for ChronoProvider {
                 let wall = wall_time(&time)?;
                 let now = self.local_now()?;
                 let requested = now.date_naive().and_time(wall);
-                let today = resolve_local(requested)?;
+                let tomorrow = || {
+                    self.parse_expression(TimeExpression::DayTime(temps_core::DayTime {
+                        day: DayReference::Tomorrow,
+                        time,
+                    }))
+                };
+                let today = match resolve_local(requested) {
+                    Ok(today) => today,
+                    // Out of range but before now: passed, whatever its range.
+                    Err(TempsError::OutOfRange { .. }) if requested < now.naive_local() => {
+                        return tomorrow();
+                    }
+                    Err(error) => return Err(error),
+                };
                 if !has_passed(today, requested, now) {
                     Ok(today)
                 } else if let Some(later) = later_in_fold(today).filter(|later| *later >= now) {
                     // The first pass through a repeated hour is over; the second is ahead.
                     Ok(later)
                 } else {
-                    self.parse_expression(TimeExpression::DayTime(temps_core::DayTime {
-                        day: DayReference::Tomorrow,
-                        time,
-                    }))
+                    tomorrow()
                 }
             }
             TimeExpression::TwelveHourTime(time) => {
+                check_twelve_hour(&time)?;
                 // Both readings resolve as bare times; the earlier comes next.
                 let am = Time {
                     hour: time.hour % 12,
@@ -635,6 +668,7 @@ impl TimeParser for ChronoProvider {
                 }
             }
             TimeExpression::TwelveHourToday(time) => {
+                check_twelve_hour(&time)?;
                 // Today's a.m. reading if it is still ahead, else the p.m. one.
                 let am = Time {
                     hour: time.hour % 12,
@@ -674,9 +708,7 @@ impl TimeParser for ChronoProvider {
             }
             TimeExpression::RelativeSum([first, second]) => {
                 let first = self.parse_expression(TimeExpression::Relative(first))?;
-                Self::at(first)
-                    .parse_expression(TimeExpression::Relative(second))
-                    .map_err(blame_amount)
+                Self::at(first).parse_expression(TimeExpression::Relative(second))
             }
             TimeExpression::DayTime(day_time) => {
                 // Only the requested wall time is resolved to an instant. Going
@@ -723,10 +755,8 @@ impl TimeParser for ChronoProvider {
             }
             TimeExpression::Date(date) => {
                 NaiveDate::from_ymd_opt(date.year as i32, date.month as u32, date.day as u32)
-                    .ok_or_else(|| TempsError::invalid_date(date.year, date.month, date.day))?
-                    .and_hms_opt(0, 0, 0)
-                    .ok_or_else(|| TempsError::date_calculation(ERR_MIDNIGHT_FAILED))
-                    .and_then(resolve_local)
+                    .ok_or_else(|| TempsError::invalid_date(date.year, date.month, date.day))
+                    .and_then(|date| resolve_local(date.and_time(NaiveTime::MIN)))
             }
             TimeExpression::YearlessDate { day, month, time } => {
                 let now = self.local_now()?;
@@ -743,7 +773,14 @@ impl TimeParser for ChronoProvider {
                         continue;
                     }
                     let requested = date.and_time(wall.unwrap_or(NaiveTime::MIN));
-                    let resolved = resolve_local(requested)?;
+                    let resolved = match resolve_local(requested) {
+                        Ok(resolved) => resolved,
+                        // Out of range but before now: passed, so next year's.
+                        Err(TempsError::OutOfRange { .. }) if requested < now.naive_local() => {
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    };
                     if wall.is_some() && date == today && has_passed(resolved, requested, now) {
                         // The second pass through a repeated hour may still be ahead.
                         if let Some(later) = later_in_fold(resolved).filter(|later| *later >= now) {
@@ -806,13 +843,10 @@ impl TimeParser for ChronoProvider {
 /// This function will return an error if:
 /// - The input cannot be parsed as a valid time expression
 ///   ([`TempsError::ParseError`])
-/// - The result is outside the range chrono can represent, whatever produced
-///   it: a relative amount of any unit, a day reference or a time of day
+/// - The result is outside the range chrono can represent
+///   ([`TempsError::OutOfRange`])
+/// - A relative amount is longer than chrono's whole range
 ///   ([`TempsError::ArithmeticOverflow`])
-/// - Date arithmetic has no single result, such as a negative relative amount
-///   ([`TempsError::DateCalculationError`])
-/// - The resulting local time cannot be resolved to an instant
-///   ([`TempsError::AmbiguousTime`])
 pub fn parse_to_datetime(input: &str, language: Language) -> Result<DateTime<Local>> {
     let expr = temps_core::parse(input, language)?;
     ChronoProvider::new().parse_expression(expr)

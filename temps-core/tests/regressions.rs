@@ -530,6 +530,10 @@ fn a_diagnostic_does_not_grow_with_its_input() {
         format!("tomorrow{}x", " ".repeat(ONE_MIB)),
         format!("12:  \n  {}30", "x".repeat(ONE_MIB)),
         format!("{}\nin 5 {}", "y".repeat(ONE_MIB), "z".repeat(ONE_MIB)),
+        // German once reported every miscased function word, a report each,
+        // in quadratic time: 32000 of them took seconds and gave megabytes.
+        "UND ".repeat(32_000),
+        "Morgen UM ".repeat(16_000),
     ];
 
     for lang in [Language::English, Language::German] {
@@ -909,7 +913,7 @@ fn hours_and_date_components_keep_their_one_digit_form() {
         (Language::English, "half past 3"),
         (Language::English, "tomorrow at 9:05 am"),
         (Language::English, "1/1/2023"),
-        (Language::English, "1-12-2023"),
+        (Language::English, "1-13-2023"),
         (Language::German, "9:45 Uhr"),
         (Language::German, "morgen um 9:30"),
         (Language::German, "1.12.2023"),
@@ -1196,7 +1200,7 @@ fn named_and_fractional_times_follow_at() {
         ("tomorrow at noon", 12, 0),
         ("today at midnight", 0, 0),
         ("tomorrow at teatime", 16, 0),
-        ("tomorrow at half past 3", 3, 30),
+        ("tomorrow at half past 3", 15, 30),
         ("next monday at quarter to 9", 8, 45),
     ] {
         match parse_en(input) {

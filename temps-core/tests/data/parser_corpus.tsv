@@ -18,6 +18,12 @@
 # That rewrites the expectations in place from the current parser and leaves
 # the phrase list untouched. To add phrases, append `<lang>\t<phrase>\tERR`
 # lines and bless once.
+de	 jetzt	Now
+en	 jetzt	ERR
+de	 später am Tag	LaterToday
+en	 später am Tag	ERR
+de	 übermorgen	Day(DayAfterTomorrow)
+en	 übermorgen	ERR
 de	+02:00	ERR
 en	+02:00	ERR
 de	-00:30	ERR
@@ -29,11 +35,15 @@ en	00.03.2024	ERR
 de	00/03/2024	ERR
 en	00/03/2024	ERR
 de	01-12-2023	ERR
-en	01-12-2023	Date(StandardDate { day: 1, month: 12, year: 2023 })
+en	01-12-2023	ERR
 de	01.12.2023	Date(StandardDate { day: 1, month: 12, year: 2023 })
-en	01.12.2023	ERR
+en	01.12.2023	Date(StandardDate { day: 1, month: 12, year: 2023 })
 de	01/01/2023	ERR
 en	01/01/2023	Date(StandardDate { day: 1, month: 1, year: 2023 })
+de	03/04/2024	ERR
+en	03/04/2024	ERR
+de	04/13/2024	ERR
+en	04/13/2024	Date(StandardDate { day: 13, month: 4, year: 2024 })
 de	09:00	Time(Time { hour: 9, minute: 0, second: 0, meridiem: None })
 en	09:00	Time(Time { hour: 9, minute: 0, second: 0, meridiem: None })
 de	09:45 Uhr	Time(Time { hour: 9, minute: 45, second: 0, meridiem: None })
@@ -59,7 +69,7 @@ en	1 hr ago	Relative(RelativeTime { amount: 1, unit: Hour, direction: Past })
 de	1 hrs ago	ERR
 en	1 hrs ago	Relative(RelativeTime { amount: 1, unit: Hour, direction: Past })
 de	1 m ago	ERR
-en	1 m ago	Relative(RelativeTime { amount: 1, unit: Minute, direction: Past })
+en	1 m ago	ERR
 de	1 min ago	ERR
 en	1 min ago	Relative(RelativeTime { amount: 1, unit: Minute, direction: Past })
 de	1 mins ago	ERR
@@ -108,6 +118,8 @@ de	1 yr ago	ERR
 en	1 yr ago	Relative(RelativeTime { amount: 1, unit: Year, direction: Past })
 de	1 yrs ago	ERR
 en	1 yrs ago	Relative(RelativeTime { amount: 1, unit: Year, direction: Past })
+de	1/2/03	ERR
+en	1/2/03	ERR
 de	10 minutes	ERR
 en	10 minutes	ERR
 de	10 minutes ago	ERR
@@ -132,6 +144,8 @@ de	12:00:00	Time(Time { hour: 12, minute: 0, second: 0, meridiem: None })
 en	12:00:00	Time(Time { hour: 12, minute: 0, second: 0, meridiem: None })
 de	12am	ERR
 en	12am	Time(Time { hour: 12, minute: 0, second: 0, meridiem: Some(AM) })
+de	13/04/2024	ERR
+en	13/04/2024	Date(StandardDate { day: 13, month: 4, year: 2024 })
 de	13:00 pm	ERR
 en	13:00 pm	ERR
 de	14:03:05	Time(Time { hour: 14, minute: 3, second: 5, meridiem: None })
@@ -152,20 +166,38 @@ de	14:3:05	ERR
 en	14:3:05	ERR
 de	14:5	ERR
 en	14:5	ERR
+de	15 march 2024	ERR
+en	15 march 2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
 de	15-03/2024	ERR
 en	15-03/2024	ERR
+de	15. März	YearlessDate { day: 15, month: 3, time: None }
+en	15. März	ERR
+de	15.03.	YearlessDate { day: 15, month: 3, time: None }
+en	15.03.	ERR
 de	15.03.2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
-en	15.03.2024	ERR
+en	15.03.2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
 de	15.13.2024	ERR
 en	15.13.2024	ERR
 de	15/03-2024	ERR
 en	15/03-2024	ERR
 de	15/03/2024	ERR
 en	15/03/2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
+de	15/03/24	ERR
+en	15/03/24	Date(StandardDate { day: 15, month: 3, year: 2024 })
+de	15/03/70	ERR
+en	15/03/70	Date(StandardDate { day: 15, month: 3, year: 1970 })
 de	15/13/2024	ERR
 en	15/13/2024	ERR
 de	15:30	Time(Time { hour: 15, minute: 30, second: 0, meridiem: None })
 en	15:30	Time(Time { hour: 15, minute: 30, second: 0, meridiem: None })
+de	15th march 2024	ERR
+en	15th march 2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
+de	15th march 2024 at 14:30	ERR
+en	15th march 2024 at 14:30	Absolute(AbsoluteTime { year: 2024, month: 3, day: 15, hour: Some(14), minute: Some(30), second: Some(0), nanosecond: None, timezone: None })
+de	1nd march	ERR
+en	1nd march	ERR
+de	1st jan 2024 at 9	ERR
+en	1st jan 2024 at 9	Absolute(AbsoluteTime { year: 2024, month: 1, day: 1, hour: Some(9), minute: Some(0), second: Some(0), nanosecond: None, timezone: None })
 de	2 d ago	ERR
 en	2 d ago	Relative(RelativeTime { amount: 2, unit: Day, direction: Past })
 de	2 day ago	ERR
@@ -185,7 +217,7 @@ en	2 hr ago	Relative(RelativeTime { amount: 2, unit: Hour, direction: Past })
 de	2 hrs ago	ERR
 en	2 hrs ago	Relative(RelativeTime { amount: 2, unit: Hour, direction: Past })
 de	2 m ago	ERR
-en	2 m ago	Relative(RelativeTime { amount: 2, unit: Minute, direction: Past })
+en	2 m ago	ERR
 de	2 min ago	ERR
 en	2 min ago	Relative(RelativeTime { amount: 2, unit: Minute, direction: Past })
 de	2 mins ago	ERR
@@ -218,6 +250,8 @@ de	2 week ago	ERR
 en	2 week ago	Relative(RelativeTime { amount: 2, unit: Week, direction: Past })
 de	2 weeks ago	ERR
 en	2 weeks ago	Relative(RelativeTime { amount: 2, unit: Week, direction: Past })
+de	2 weeks from today	ERR
+en	2 weeks from today	Relative(RelativeTime { amount: 2, unit: Week, direction: Future })
 de	2 wk ago	ERR
 en	2 wk ago	Relative(RelativeTime { amount: 2, unit: Week, direction: Past })
 de	2 wks ago	ERR
@@ -296,6 +330,10 @@ de	2024-12-25T15:30:00Z	Absolute(AbsoluteTime { year: 2024, month: 12, day: 25, 
 en	2024-12-25T15:30:00Z	Absolute(AbsoluteTime { year: 2024, month: 12, day: 25, hour: Some(15), minute: Some(30), second: Some(0), nanosecond: None, timezone: Some(Utc) })
 de	2024-13-01	ERR
 en	2024-13-01	ERR
+de	2024/03/15	ERR
+en	2024/03/15	Date(StandardDate { day: 15, month: 3, year: 2024 })
+de	2024/13/01	ERR
+en	2024/13/01	ERR
 de	23:59	Time(Time { hour: 23, minute: 59, second: 0, meridiem: None })
 en	23:59	Time(Time { hour: 23, minute: 59, second: 0, meridiem: None })
 de	23:59:60	ERR
@@ -303,13 +341,25 @@ en	23:59:60	ERR
 de	23:60	ERR
 en	23:60	ERR
 de	24.12.2024	Date(StandardDate { day: 24, month: 12, year: 2024 })
-en	24.12.2024	ERR
+en	24.12.2024	Date(StandardDate { day: 24, month: 12, year: 2024 })
 de	24:00	ERR
 en	24:00	ERR
 de	29.02.2023	ERR
 en	29.02.2023	ERR
+de	29.02.23	ERR
+en	29.02.23	ERR
 de	29/02/2023	ERR
 en	29/02/2023	ERR
+de	2th march	ERR
+en	2th march	ERR
+de	3 A.M.	ERR
+en	3 A.M.	Time(Time { hour: 3, minute: 0, second: 0, meridiem: Some(AM) })
+de	3 a.m	ERR
+en	3 a.m	Time(Time { hour: 3, minute: 0, second: 0, meridiem: Some(AM) })
+de	3 a.m.	ERR
+en	3 a.m.	Time(Time { hour: 3, minute: 0, second: 0, meridiem: Some(AM) })
+de	3 am	ERR
+en	3 am	Time(Time { hour: 3, minute: 0, second: 0, meridiem: Some(AM) })
 de	3 days	ERR
 en	3 days	ERR
 de	3 days ago	ERR
@@ -320,12 +370,16 @@ de	3 months ago	ERR
 en	3 months ago	Relative(RelativeTime { amount: 3, unit: Month, direction: Past })
 de	3 pm	ERR
 en	3 pm	Time(Time { hour: 3, minute: 0, second: 0, meridiem: Some(PM) })
+de	3.5 days ago	ERR
+en	3.5 days ago	RelativeSum([RelativeTime { amount: 3, unit: Day, direction: Past }, RelativeTime { amount: 12, unit: Hour, direction: Past }])
+de	31 april 2024	ERR
+en	31 april 2024	ERR
 de	31-12-2025	ERR
 en	31-12-2025	Date(StandardDate { day: 31, month: 12, year: 2025 })
 de	31.04.2024	ERR
 en	31.04.2024	ERR
 de	31.12.2025	Date(StandardDate { day: 31, month: 12, year: 2025 })
-en	31.12.2025	ERR
+en	31.12.2025	Date(StandardDate { day: 31, month: 12, year: 2025 })
 de	31/04/2024	ERR
 en	31/04/2024	ERR
 de	31/12/2025	ERR
@@ -340,6 +394,8 @@ de	3:30pm	ERR
 en	3:30pm	Time(Time { hour: 3, minute: 30, second: 0, meridiem: Some(PM) })
 de	3:5 pm	ERR
 en	3:5 pm	ERR
+de	3am	ERR
+en	3am	Time(Time { hour: 3, minute: 0, second: 0, meridiem: Some(AM) })
 de	3pm	ERR
 en	3pm	Time(Time { hour: 3, minute: 0, second: 0, meridiem: Some(PM) })
 de	4	ERR
@@ -348,6 +404,8 @@ de	4 days ago	ERR
 en	4 days ago	Relative(RelativeTime { amount: 4, unit: Day, direction: Past })
 de	4-digit year	ERR
 en	4-digit year	ERR
+de	4/4/2024	ERR
+en	4/4/2024	Date(StandardDate { day: 4, month: 4, year: 2024 })
 de	45 seconds ago	ERR
 en	45 seconds ago	Relative(RelativeTime { amount: 45, unit: Second, direction: Past })
 de	5 d ago	ERR
@@ -356,6 +414,8 @@ de	5 day ago	ERR
 en	5 day ago	Relative(RelativeTime { amount: 5, unit: Day, direction: Past })
 de	5 days ago	ERR
 en	5 days ago	Relative(RelativeTime { amount: 5, unit: Day, direction: Past })
+de	5 days from now	ERR
+en	5 days from now	Relative(RelativeTime { amount: 5, unit: Day, direction: Future })
 de	5 h ago	ERR
 en	5 h ago	Relative(RelativeTime { amount: 5, unit: Hour, direction: Past })
 de	5 hour ago	ERR
@@ -367,7 +427,7 @@ en	5 hr ago	Relative(RelativeTime { amount: 5, unit: Hour, direction: Past })
 de	5 hrs ago	ERR
 en	5 hrs ago	Relative(RelativeTime { amount: 5, unit: Hour, direction: Past })
 de	5 m ago	ERR
-en	5 m ago	Relative(RelativeTime { amount: 5, unit: Minute, direction: Past })
+en	5 m ago	ERR
 de	5 min ago	ERR
 en	5 min ago	Relative(RelativeTime { amount: 5, unit: Minute, direction: Past })
 de	5 mins ago	ERR
@@ -418,6 +478,10 @@ de	5 yr ago	ERR
 en	5 yr ago	Relative(RelativeTime { amount: 5, unit: Year, direction: Past })
 de	5 yrs ago	ERR
 en	5 yrs ago	Relative(RelativeTime { amount: 5, unit: Year, direction: Past })
+de	5min ago	ERR
+en	5min ago	Relative(RelativeTime { amount: 5, unit: Minute, direction: Past })
+de	5mins ago	ERR
+en	5mins ago	Relative(RelativeTime { amount: 5, unit: Minute, direction: Past })
 de	6 months	ERR
 en	6 months	ERR
 de	6 months ago	ERR
@@ -520,12 +584,34 @@ de	Failed to subtract time	ERR
 en	Failed to subtract time	ERR
 de	Freitag	Day(Weekday { day: Friday, modifier: None })
 en	Freitag	ERR
+de	Freitag dieser Woche	Day(Weekday { day: Friday, modifier: Some(This) })
+en	Freitag dieser Woche	ERR
+de	Freitag in 2 Wochen	Day(Weekday { day: Friday, modifier: Some(InWeeks(2)) })
+en	Freitag in 2 Wochen	ERR
+de	Freitag in einer Woche	Day(Weekday { day: Friday, modifier: Some(InWeeks(1)) })
+en	Freitag in einer Woche	ERR
+de	Freitag in zwei Wochen	Day(Weekday { day: Friday, modifier: Some(InWeeks(2)) })
+en	Freitag in zwei Wochen	ERR
+de	Freitag letzter Woche	Day(Weekday { day: Friday, modifier: Some(LastWeek) })
+en	Freitag letzter Woche	ERR
+de	Freitag nächste Woche	Day(Weekday { day: Friday, modifier: Some(NextWeek) })
+en	Freitag nächste Woche	ERR
+de	Freitagnacht	DayTime(DayTime { day: Weekday { day: Friday, modifier: None }, time: Time { hour: 22, minute: 0, second: 0, meridiem: None } })
+en	Freitagnacht	ERR
+de	Freitagnacht um 2	DayTime(DayTime { day: Weekday { day: Saturday, modifier: Some(AfterNight) }, time: Time { hour: 2, minute: 0, second: 0, meridiem: None } })
+en	Freitagnacht um 2	ERR
+de	Fri, 15 Mar. 2024	ERR
+en	Fri, 15 Mar. 2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
 de	Friday	ERR
 en	Friday	Day(Weekday { day: Friday, modifier: None })
+de	Friday, 15 March 2024	ERR
+en	Friday, 15 March 2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
 de	GESTERN	ERR
 en	GESTERN	ERR
 de	German article should parse to amount 1	ERR
 en	German article should parse to amount 1	ERR
+de	Gestern	Day(Yesterday)
+en	Gestern	ERR
 de	HEUTE	ERR
 en	HEUTE	ERR
 de	ISO 8601 datetime	ERR
@@ -560,6 +646,12 @@ de	Jahren	ERR
 en	Jahren	ERR
 de	Jetzt	Now
 en	Jetzt	ERR
+de	LATER TODAY	ERR
+en	LATER TODAY	LaterToday
+de	Later today	ERR
+en	Later today	LaterToday
+de	Letzten Freitag	Day(Weekday { day: Friday, modifier: Some(Last) })
+en	Letzten Freitag	ERR
 de	Midnight	ERR
 en	Midnight	Time(Time { hour: 0, minute: 0, second: 0, meridiem: None })
 de	Minute	ERR
@@ -580,6 +672,10 @@ de	Monday	ERR
 en	Monday	Day(Weekday { day: Monday, modifier: None })
 de	Montag	Day(Weekday { day: Monday, modifier: None })
 en	Montag	ERR
+de	Montag dieser Woche	Day(Weekday { day: Monday, modifier: Some(This) })
+en	Montag dieser Woche	ERR
+de	Montag in 3 Wochen	Day(Weekday { day: Monday, modifier: Some(InWeeks(3)) })
+en	Montag in 3 Wochen	ERR
 de	Montag um 15:30	DayTime(DayTime { day: Weekday { day: Monday, modifier: None }, time: Time { hour: 15, minute: 30, second: 0, meridiem: None } })
 en	Montag um 15:30	ERR
 de	Montag um 15:45	DayTime(DayTime { day: Weekday { day: Monday, modifier: None }, time: Time { hour: 15, minute: 45, second: 0, meridiem: None } })
@@ -608,12 +704,18 @@ de	Right now!	ERR
 en	Right now!	ERR
 de	Samstag	Day(Weekday { day: Saturday, modifier: None })
 en	Samstag	ERR
+de	Samstagnacht um 1	DayTime(DayTime { day: Weekday { day: Sunday, modifier: Some(AfterNight) }, time: Time { hour: 1, minute: 0, second: 0, meridiem: None } })
+en	Samstagnacht um 1	ERR
 de	Sekunde	ERR
 en	Sekunde	ERR
 de	Sekunden	ERR
 en	Sekunden	ERR
 de	Sonntag	Day(Weekday { day: Sunday, modifier: None })
 en	Sonntag	ERR
+de	Sonntagnacht um 3 Uhr	DayTime(DayTime { day: Weekday { day: Monday, modifier: Some(AfterNight) }, time: Time { hour: 3, minute: 0, second: 0, meridiem: None } })
+en	Sonntagnacht um 3 Uhr	ERR
+de	Später am Tag	LaterToday
+en	Später am Tag	ERR
 de	Stunde	ERR
 en	Stunde	ERR
 de	Stunden	ERR
@@ -638,6 +740,8 @@ de	Tomorrow	ERR
 en	Tomorrow	Day(Tomorrow)
 de	Tomorrow at 15:30: {}	ERR
 en	Tomorrow at 15:30: {}	ERR
+de	Tues.	ERR
+en	Tues.	Day(Weekday { day: Tuesday, modifier: None })
 de	Tuesday	ERR
 en	Tuesday	Day(Weekday { day: Tuesday, modifier: None })
 de	Uhrzeit	ERR
@@ -652,6 +756,8 @@ de	Unrecognized time unit	ERR
 en	Unrecognized time unit	ERR
 de	Unsupported operation: {operation}	ERR
 en	Unsupported operation: {operation}	ERR
+de	Viertel nach acht	TwelveHourTime(Time { hour: 8, minute: 15, second: 0, meridiem: None })
+en	Viertel nach acht	ERR
 de	Vor 2 Stunden	Relative(RelativeTime { amount: 2, unit: Hour, direction: Past })
 en	Vor 2 Stunden	ERR
 de	Woche	ERR
@@ -713,7 +819,7 @@ en	a couple hr ago	Relative(RelativeTime { amount: 2, unit: Hour, direction: Pas
 de	a couple hrs ago	ERR
 en	a couple hrs ago	Relative(RelativeTime { amount: 2, unit: Hour, direction: Past })
 de	a couple m ago	ERR
-en	a couple m ago	Relative(RelativeTime { amount: 2, unit: Minute, direction: Past })
+en	a couple m ago	ERR
 de	a couple min ago	ERR
 en	a couple min ago	Relative(RelativeTime { amount: 2, unit: Minute, direction: Past })
 de	a couple mins ago	ERR
@@ -787,7 +893,7 @@ en	a dozen hr ago	Relative(RelativeTime { amount: 12, unit: Hour, direction: Pas
 de	a dozen hrs ago	ERR
 en	a dozen hrs ago	Relative(RelativeTime { amount: 12, unit: Hour, direction: Past })
 de	a dozen m ago	ERR
-en	a dozen m ago	Relative(RelativeTime { amount: 12, unit: Minute, direction: Past })
+en	a dozen m ago	ERR
 de	a dozen min ago	ERR
 en	a dozen min ago	Relative(RelativeTime { amount: 12, unit: Minute, direction: Past })
 de	a dozen mins ago	ERR
@@ -853,7 +959,7 @@ en	a few hr ago	Relative(RelativeTime { amount: 3, unit: Hour, direction: Past }
 de	a few hrs ago	ERR
 en	a few hrs ago	Relative(RelativeTime { amount: 3, unit: Hour, direction: Past })
 de	a few m ago	ERR
-en	a few m ago	Relative(RelativeTime { amount: 3, unit: Minute, direction: Past })
+en	a few m ago	ERR
 de	a few min ago	ERR
 en	a few min ago	Relative(RelativeTime { amount: 3, unit: Minute, direction: Past })
 de	a few mins ago	ERR
@@ -911,7 +1017,7 @@ en	a hr ago	Relative(RelativeTime { amount: 1, unit: Hour, direction: Past })
 de	a hrs ago	ERR
 en	a hrs ago	Relative(RelativeTime { amount: 1, unit: Hour, direction: Past })
 de	a m ago	ERR
-en	a m ago	Relative(RelativeTime { amount: 1, unit: Minute, direction: Past })
+en	a m ago	ERR
 de	a min ago	ERR
 en	a min ago	Relative(RelativeTime { amount: 1, unit: Minute, direction: Past })
 de	a mins ago	ERR
@@ -974,6 +1080,14 @@ de	ago	ERR
 en	ago	ERR
 de	am	ERR
 en	am	ERR
+de	am 15. März	YearlessDate { day: 15, month: 3, time: None }
+en	am 15. März	ERR
+de	am 15. März um 15 Uhr	YearlessDate { day: 15, month: 3, time: Some(Time { hour: 15, minute: 0, second: 0, meridiem: None }) }
+en	am 15. März um 15 Uhr	ERR
+de	am 24.12.	YearlessDate { day: 24, month: 12, time: None }
+en	am 24.12.	ERR
+de	am 29. Februar	YearlessDate { day: 29, month: 2, time: None }
+en	am 29. Februar	ERR
 de	am/pm	ERR
 en	am/pm	ERR
 de	an	ERR
@@ -995,7 +1109,7 @@ en	an hr ago	Relative(RelativeTime { amount: 1, unit: Hour, direction: Past })
 de	an hrs ago	ERR
 en	an hrs ago	Relative(RelativeTime { amount: 1, unit: Hour, direction: Past })
 de	an m ago	ERR
-en	an m ago	Relative(RelativeTime { amount: 1, unit: Minute, direction: Past })
+en	an m ago	ERR
 de	an min ago	ERR
 en	an min ago	Relative(RelativeTime { amount: 1, unit: Minute, direction: Past })
 de	an mins ago	ERR
@@ -1044,6 +1158,8 @@ de	an yrs ago	ERR
 en	an yrs ago	Relative(RelativeTime { amount: 1, unit: Year, direction: Past })
 de	at	ERR
 en	at	ERR
+de	at 3pm	ERR
+en	at 3pm	ERR
 de	calendar date	ERR
 en	calendar date	ERR
 de	conversion failed	ERR
@@ -1069,7 +1185,7 @@ en	couple of hr ago	Relative(RelativeTime { amount: 2, unit: Hour, direction: Pa
 de	couple of hrs ago	ERR
 en	couple of hrs ago	Relative(RelativeTime { amount: 2, unit: Hour, direction: Past })
 de	couple of m ago	ERR
-en	couple of m ago	Relative(RelativeTime { amount: 2, unit: Minute, direction: Past })
+en	couple of m ago	ERR
 de	couple of min ago	ERR
 en	couple of min ago	Relative(RelativeTime { amount: 2, unit: Minute, direction: Past })
 de	couple of mins ago	ERR
@@ -1126,6 +1242,8 @@ de	day after tomorrow at 5:00 pm	ERR
 en	day after tomorrow at 5:00 pm	DayTime(DayTime { day: DayAfterTomorrow, time: Time { hour: 5, minute: 0, second: 0, meridiem: Some(PM) } })
 de	day before yesterday	ERR
 en	day before yesterday	Day(DayBeforeYesterday)
+de	day before yesterday at 9	ERR
+en	day before yesterday at 9	DayTime(DayTime { day: DayBeforeYesterday, time: Time { hour: 9, minute: 0, second: 0, meridiem: None } })
 de	day reference	ERR
 en	day reference	ERR
 de	day with part of day	ERR
@@ -1136,6 +1254,14 @@ de	days	ERR
 en	days	ERR
 de	di	ERR
 en	di	ERR
+de	diese Woche Freitag	Day(Weekday { day: Friday, modifier: Some(This) })
+en	diese Woche Freitag	ERR
+de	diese Woche Montag	Day(Weekday { day: Monday, modifier: Some(This) })
+en	diese Woche Montag	ERR
+de	diesen Freitag	Day(Weekday { day: Friday, modifier: None })
+en	diesen Freitag	ERR
+de	diesen Montag um 8 Uhr	DayTime(DayTime { day: Weekday { day: Monday, modifier: None }, time: Time { hour: 8, minute: 0, second: 0, meridiem: None } })
+en	diesen Montag um 8 Uhr	ERR
 de	digit	ERR
 en	digit	ERR
 de	do	ERR
@@ -1182,26 +1308,90 @@ de	fraction length is capped at 9 digits	ERR
 en	fraction length is capped at 9 digits	ERR
 de	fri	ERR
 en	fri	Day(Weekday { day: Friday, modifier: None })
+de	fri, march 15 2024	ERR
+en	fri, march 15 2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
 de	friday	ERR
 en	friday	Day(Weekday { day: Friday, modifier: None })
+de	friday at midnight	ERR
+en	friday at midnight	ERR
+de	friday at noon	ERR
+en	friday at noon	DayTime(DayTime { day: Weekday { day: Friday, modifier: None }, time: Time { hour: 12, minute: 0, second: 0, meridiem: None } })
+de	friday last week	ERR
+en	friday last week	Day(Weekday { day: Friday, modifier: Some(LastWeek) })
+de	friday morning at 9	ERR
+en	friday morning at 9	DayTime(DayTime { day: Weekday { day: Friday, modifier: None }, time: Time { hour: 9, minute: 0, second: 0, meridiem: None } })
+de	friday next week	ERR
+en	friday next week	Day(Weekday { day: Friday, modifier: Some(NextWeek) })
+de	friday next week at 5pm	ERR
+en	friday next week at 5pm	DayTime(DayTime { day: Weekday { day: Friday, modifier: Some(NextWeek) }, time: Time { hour: 5, minute: 0, second: 0, meridiem: Some(PM) } })
+de	friday night at 1	ERR
+en	friday night at 1	DayTime(DayTime { day: Weekday { day: Saturday, modifier: Some(AfterNight) }, time: Time { hour: 1, minute: 0, second: 0, meridiem: None } })
+de	friday night at 12	ERR
+en	friday night at 12	DayTime(DayTime { day: Weekday { day: Saturday, modifier: Some(AfterNight) }, time: Time { hour: 0, minute: 0, second: 0, meridiem: None } })
+de	friday night at midnight	ERR
+en	friday night at midnight	DayTime(DayTime { day: Weekday { day: Saturday, modifier: Some(AfterNight) }, time: Time { hour: 0, minute: 0, second: 0, meridiem: None } })
+de	friday of next week	ERR
+en	friday of next week	Day(Weekday { day: Friday, modifier: Some(NextWeek) })
+de	friday this week	ERR
+en	friday this week	Day(Weekday { day: Friday, modifier: Some(This) })
+de	friday, march 15 2024	ERR
+en	friday, march 15 2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
 de	fünf	ERR
 en	fünf	ERR
 de	gestern	Day(Yesterday)
 en	gestern	ERR
+de	gestern Abend	DayTime(DayTime { day: Yesterday, time: Time { hour: 18, minute: 0, second: 0, meridiem: None } })
+en	gestern Abend	ERR
+de	gestern früh	DayTime(DayTime { day: Yesterday, time: Time { hour: 8, minute: 0, second: 0, meridiem: None } })
+en	gestern früh	ERR
+de	gleich	ERR
+en	gleich	ERR
 de	h	ERR
 en	h	ERR
+de	halb acht	TwelveHourTime(Time { hour: 7, minute: 30, second: 0, meridiem: None })
+en	halb acht	ERR
+de	half an hour ago	ERR
+en	half an hour ago	Relative(RelativeTime { amount: 30, unit: Minute, direction: Past })
 de	half past	ERR
 en	half past	ERR
+de	half past 13 pm	ERR
+en	half past 13 pm	ERR
+de	half past 15	ERR
+en	half past 15	ERR
 de	half past 3	ERR
-en	half past 3	Time(Time { hour: 3, minute: 30, second: 0, meridiem: None })
+en	half past 3	TwelveHourTime(Time { hour: 3, minute: 30, second: 0, meridiem: None })
+de	half past 3 pm	ERR
+en	half past 3 pm	Time(Time { hour: 15, minute: 30, second: 0, meridiem: None })
 de	half past X	ERR
 en	half past X	ERR
 de	half past noon	ERR
 en	half past noon	Time(Time { hour: 12, minute: 30, second: 0, meridiem: None })
+de	half past three	ERR
+en	half past three	TwelveHourTime(Time { hour: 3, minute: 30, second: 0, meridiem: None })
 de	heute	Day(Today)
 en	heute	ERR
+de	heute Abend um 8	DayTime(DayTime { day: Today, time: Time { hour: 20, minute: 0, second: 0, meridiem: None } })
+en	heute Abend um 8	ERR
+de	heute in 3 Tagen	Day(DaysFromToday(3))
+en	heute in 3 Tagen	ERR
+de	heute in einer Woche	Day(DaysFromToday(7))
+en	heute in einer Woche	ERR
+de	heute später	ERR
+en	heute später	ERR
+de	heute um 10	TwelveHourToday(Time { hour: 10, minute: 0, second: 0, meridiem: None })
+en	heute um 10	ERR
+de	heute um 10:30 Uhr	DayTime(DayTime { day: Today, time: Time { hour: 10, minute: 30, second: 0, meridiem: None } })
+en	heute um 10:30 Uhr	ERR
 de	heute um 14:30	DayTime(DayTime { day: Today, time: Time { hour: 14, minute: 30, second: 0, meridiem: None } })
 en	heute um 14:30	ERR
+de	heute um 8	TwelveHourToday(Time { hour: 8, minute: 0, second: 0, meridiem: None })
+en	heute um 8	ERR
+de	heute um Viertel nach acht	TwelveHourToday(Time { hour: 8, minute: 15, second: 0, meridiem: None })
+en	heute um Viertel nach acht	ERR
+de	heute um halb acht	TwelveHourToday(Time { hour: 7, minute: 30, second: 0, meridiem: None })
+en	heute um halb acht	ERR
+de	heute vor einer Woche	Day(DaysFromToday(-7))
+en	heute vor einer Woche	ERR
 de	hour	ERR
 en	hour	ERR
 de	hour must be 0-23	ERR
@@ -1214,6 +1404,8 @@ de	hrs	ERR
 en	hrs	ERR
 de	in	ERR
 en	in	ERR
+de	in 0.1 seconds	ERR
+en	in 0.1 seconds	ERR
 de	in 1 Tag	Relative(RelativeTime { amount: 1, unit: Day, direction: Future })
 en	in 1 Tag	ERR
 de	in 1 Woche	Relative(RelativeTime { amount: 1, unit: Week, direction: Future })
@@ -1235,7 +1427,7 @@ en	in 1 hr	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in 1 hrs	ERR
 en	in 1 hrs	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in 1 m	ERR
-en	in 1 m	Relative(RelativeTime { amount: 1, unit: Minute, direction: Future })
+en	in 1 m	ERR
 de	in 1 min	Relative(RelativeTime { amount: 1, unit: Minute, direction: Future })
 en	in 1 min	Relative(RelativeTime { amount: 1, unit: Minute, direction: Future })
 de	in 1 mins	ERR
@@ -1282,10 +1474,30 @@ de	in 1 yr	ERR
 en	in 1 yr	Relative(RelativeTime { amount: 1, unit: Year, direction: Future })
 de	in 1 yrs	ERR
 en	in 1 yrs	Relative(RelativeTime { amount: 1, unit: Year, direction: Future })
+de	in 1,5 Tagen	RelativeSum([RelativeTime { amount: 1, unit: Day, direction: Future }, RelativeTime { amount: 12, unit: Hour, direction: Future }])
+en	in 1,5 Tagen	ERR
+de	in 1.25 hours	ERR
+en	in 1.25 hours	Relative(RelativeTime { amount: 75, unit: Minute, direction: Future })
+de	in 1.5 days	ERR
+en	in 1.5 days	RelativeSum([RelativeTime { amount: 1, unit: Day, direction: Future }, RelativeTime { amount: 12, unit: Hour, direction: Future }])
+de	in 1.5 hours	ERR
+en	in 1.5 hours	Relative(RelativeTime { amount: 90, unit: Minute, direction: Future })
+de	in 1.5 hours and a half	ERR
+en	in 1.5 hours and a half	ERR
+de	in 1.5 m	ERR
+en	in 1.5 m	ERR
+de	in 1.5 weeks	ERR
+en	in 1.5 weeks	RelativeSum([RelativeTime { amount: 10, unit: Day, direction: Future }, RelativeTime { amount: 12, unit: Hour, direction: Future }])
 de	in 18 months	ERR
 en	in 18 months	Relative(RelativeTime { amount: 18, unit: Month, direction: Future })
 de	in 2 Stunden	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 en	in 2 Stunden	ERR
+de	in 2 Wochen Freitag um Mitternacht	ERR
+en	in 2 Wochen Freitag um Mitternacht	ERR
+de	in 2 Wochen Montag	ERR
+en	in 2 Wochen Montag	ERR
+de	in 2 Wochen am Freitag	Day(Weekday { day: Friday, modifier: Some(WeekAfterNext) })
+en	in 2 Wochen am Freitag	ERR
 de	in 2 d	ERR
 en	in 2 d	Relative(RelativeTime { amount: 2, unit: Day, direction: Future })
 de	in 2 day	ERR
@@ -1298,12 +1510,14 @@ de	in 2 hour	ERR
 en	in 2 hour	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 de	in 2 hours	ERR
 en	in 2 hours	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
+de	in 2 hours and a half	ERR
+en	in 2 hours and a half	Relative(RelativeTime { amount: 150, unit: Minute, direction: Future })
 de	in 2 hr	ERR
 en	in 2 hr	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 de	in 2 hrs	ERR
 en	in 2 hrs	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 de	in 2 m	ERR
-en	in 2 m	Relative(RelativeTime { amount: 2, unit: Minute, direction: Future })
+en	in 2 m	ERR
 de	in 2 min	Relative(RelativeTime { amount: 2, unit: Minute, direction: Future })
 en	in 2 min	Relative(RelativeTime { amount: 2, unit: Minute, direction: Future })
 de	in 2 mins	ERR
@@ -1350,10 +1564,30 @@ de	in 2 yr	ERR
 en	in 2 yr	Relative(RelativeTime { amount: 2, unit: Year, direction: Future })
 de	in 2 yrs	ERR
 en	in 2 yrs	Relative(RelativeTime { amount: 2, unit: Year, direction: Future })
+de	in 2,5 Stunden	Relative(RelativeTime { amount: 150, unit: Minute, direction: Future })
+en	in 2,5 Stunden	ERR
+de	in 2.5 days	ERR
+en	in 2.5 days	RelativeSum([RelativeTime { amount: 2, unit: Day, direction: Future }, RelativeTime { amount: 12, unit: Hour, direction: Future }])
+de	in 2h	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
+en	in 2h	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
+de	in 2hr	ERR
+en	in 2hr	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
+de	in 2hrs	ERR
+en	in 2hrs	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 de	in 3 Stunden	Relative(RelativeTime { amount: 3, unit: Hour, direction: Future })
 en	in 3 Stunden	ERR
 de	in 3 Tagen	Relative(RelativeTime { amount: 3, unit: Day, direction: Future })
 en	in 3 Tagen	ERR
+de	in 3 Tagen und 2 Stunden	RelativeSum([RelativeTime { amount: 3, unit: Day, direction: Future }, RelativeTime { amount: 2, unit: Hour, direction: Future }])
+en	in 3 Tagen und 2 Stunden	ERR
+de	in 3 Wochen Freitag	ERR
+en	in 3 Wochen Freitag	ERR
+de	in 3 Wochen Sonntag um Mitternacht	ERR
+en	in 3 Wochen Sonntag um Mitternacht	ERR
+de	in 3 Wochen am Freitag	Day(Weekday { day: Friday, modifier: Some(WeeksAhead(3)) })
+en	in 3 Wochen am Freitag	ERR
+de	in 3 Wochen in der Sonntagnacht um 2	DayTime(DayTime { day: Weekday { day: Monday, modifier: Some(WeeksAhead(4)) }, time: Time { hour: 2, minute: 0, second: 0, meridiem: None } })
+en	in 3 Wochen in der Sonntagnacht um 2	ERR
 de	in 3 days	ERR
 en	in 3 days	Relative(RelativeTime { amount: 3, unit: Day, direction: Future })
 de	in 3 hours	ERR
@@ -1368,6 +1602,16 @@ de	in 30 minutes	ERR
 en	in 30 minutes	Relative(RelativeTime { amount: 30, unit: Minute, direction: Future })
 de	in 30 seconds	ERR
 en	in 30 seconds	Relative(RelativeTime { amount: 30, unit: Second, direction: Future })
+de	in 30 secs	ERR
+en	in 30 secs	Relative(RelativeTime { amount: 30, unit: Second, direction: Future })
+de	in 30s	ERR
+en	in 30s	Relative(RelativeTime { amount: 30, unit: Second, direction: Future })
+de	in 30sec	ERR
+en	in 30sec	Relative(RelativeTime { amount: 30, unit: Second, direction: Future })
+de	in 4 Wochen Sonntag	ERR
+en	in 4 Wochen Sonntag	ERR
+de	in 4 Wochen am Montag	Day(Weekday { day: Monday, modifier: Some(WeeksAhead(4)) })
+en	in 4 Wochen am Montag	ERR
 de	in 5	ERR
 en	in 5	ERR
 de	in 5 Minuten	Relative(RelativeTime { amount: 5, unit: Minute, direction: Future })
@@ -1388,12 +1632,14 @@ de	in 5 hour	ERR
 en	in 5 hour	Relative(RelativeTime { amount: 5, unit: Hour, direction: Future })
 de	in 5 hours	ERR
 en	in 5 hours	Relative(RelativeTime { amount: 5, unit: Hour, direction: Future })
+de	in 5 hours from now	ERR
+en	in 5 hours from now	ERR
 de	in 5 hr	ERR
 en	in 5 hr	Relative(RelativeTime { amount: 5, unit: Hour, direction: Future })
 de	in 5 hrs	ERR
 en	in 5 hrs	Relative(RelativeTime { amount: 5, unit: Hour, direction: Future })
 de	in 5 m	ERR
-en	in 5 m	Relative(RelativeTime { amount: 5, unit: Minute, direction: Future })
+en	in 5 m	ERR
 de	in 5 min	Relative(RelativeTime { amount: 5, unit: Minute, direction: Future })
 en	in 5 min	Relative(RelativeTime { amount: 5, unit: Minute, direction: Future })
 de	in 5 mins	ERR
@@ -1442,8 +1688,16 @@ de	in 5 yr	ERR
 en	in 5 yr	Relative(RelativeTime { amount: 5, unit: Year, direction: Future })
 de	in 5 yrs	ERR
 en	in 5 yrs	Relative(RelativeTime { amount: 5, unit: Year, direction: Future })
+de	in 5m	ERR
+en	in 5m	ERR
+de	in 5min	Relative(RelativeTime { amount: 5, unit: Minute, direction: Future })
+en	in 5min	Relative(RelativeTime { amount: 5, unit: Minute, direction: Future })
+de	in 5minutes	ERR
+en	in 5minutes	ERR
 de	in 6 months	ERR
 en	in 6 months	Relative(RelativeTime { amount: 6, unit: Month, direction: Future })
+de	in 99999999999999999999 minutes	ERR
+en	in 99999999999999999999 minutes	ERR
 de	in a couple d	ERR
 en	in a couple d	Relative(RelativeTime { amount: 2, unit: Day, direction: Future })
 de	in a couple day	ERR
@@ -1461,7 +1715,7 @@ en	in a couple hr	Relative(RelativeTime { amount: 2, unit: Hour, direction: Futu
 de	in a couple hrs	ERR
 en	in a couple hrs	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 de	in a couple m	ERR
-en	in a couple m	Relative(RelativeTime { amount: 2, unit: Minute, direction: Future })
+en	in a couple m	ERR
 de	in a couple min	ERR
 en	in a couple min	Relative(RelativeTime { amount: 2, unit: Minute, direction: Future })
 de	in a couple mins	ERR
@@ -1478,6 +1732,8 @@ de	in a couple months	ERR
 en	in a couple months	Relative(RelativeTime { amount: 2, unit: Month, direction: Future })
 de	in a couple mos	ERR
 en	in a couple mos	Relative(RelativeTime { amount: 2, unit: Month, direction: Future })
+de	in a couple of hours	ERR
+en	in a couple of hours	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 de	in a couple s	ERR
 en	in a couple s	Relative(RelativeTime { amount: 2, unit: Second, direction: Future })
 de	in a couple sec	ERR
@@ -1531,7 +1787,7 @@ en	in a dozen hr	Relative(RelativeTime { amount: 12, unit: Hour, direction: Futu
 de	in a dozen hrs	ERR
 en	in a dozen hrs	Relative(RelativeTime { amount: 12, unit: Hour, direction: Future })
 de	in a dozen m	ERR
-en	in a dozen m	Relative(RelativeTime { amount: 12, unit: Minute, direction: Future })
+en	in a dozen m	ERR
 de	in a dozen min	ERR
 en	in a dozen min	Relative(RelativeTime { amount: 12, unit: Minute, direction: Future })
 de	in a dozen mins	ERR
@@ -1595,7 +1851,7 @@ en	in a few hr	Relative(RelativeTime { amount: 3, unit: Hour, direction: Future 
 de	in a few hrs	ERR
 en	in a few hrs	Relative(RelativeTime { amount: 3, unit: Hour, direction: Future })
 de	in a few m	ERR
-en	in a few m	Relative(RelativeTime { amount: 3, unit: Minute, direction: Future })
+en	in a few m	ERR
 de	in a few min	ERR
 en	in a few min	Relative(RelativeTime { amount: 3, unit: Minute, direction: Future })
 de	in a few mins	ERR
@@ -1642,8 +1898,12 @@ de	in a few yr	ERR
 en	in a few yr	Relative(RelativeTime { amount: 3, unit: Year, direction: Future })
 de	in a few yrs	ERR
 en	in a few yrs	Relative(RelativeTime { amount: 3, unit: Year, direction: Future })
+de	in a fortnight	ERR
+en	in a fortnight	Relative(RelativeTime { amount: 2, unit: Week, direction: Future })
 de	in a h	ERR
 en	in a h	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
+de	in a half hour	ERR
+en	in a half hour	Relative(RelativeTime { amount: 30, unit: Minute, direction: Future })
 de	in a hour	ERR
 en	in a hour	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in a hours	ERR
@@ -1653,7 +1913,7 @@ en	in a hr	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in a hrs	ERR
 en	in a hrs	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in a m	ERR
-en	in a m	Relative(RelativeTime { amount: 1, unit: Minute, direction: Future })
+en	in a m	ERR
 de	in a min	ERR
 en	in a min	Relative(RelativeTime { amount: 1, unit: Minute, direction: Future })
 de	in a mins	ERR
@@ -1710,6 +1970,8 @@ de	in an h	ERR
 en	in an h	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in an hour	ERR
 en	in an hour	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
+de	in an hour and a half	ERR
+en	in an hour and a half	Relative(RelativeTime { amount: 90, unit: Minute, direction: Future })
 de	in an hours	ERR
 en	in an hours	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in an hr	ERR
@@ -1717,7 +1979,7 @@ en	in an hr	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in an hrs	ERR
 en	in an hrs	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in an m	ERR
-en	in an m	Relative(RelativeTime { amount: 1, unit: Minute, direction: Future })
+en	in an m	ERR
 de	in an min	ERR
 en	in an min	Relative(RelativeTime { amount: 1, unit: Minute, direction: Future })
 de	in an mins	ERR
@@ -1781,7 +2043,7 @@ en	in couple of hr	Relative(RelativeTime { amount: 2, unit: Hour, direction: Fut
 de	in couple of hrs	ERR
 en	in couple of hrs	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 de	in couple of m	ERR
-en	in couple of m	Relative(RelativeTime { amount: 2, unit: Minute, direction: Future })
+en	in couple of m	ERR
 de	in couple of min	ERR
 en	in couple of min	Relative(RelativeTime { amount: 2, unit: Minute, direction: Future })
 de	in couple of mins	ERR
@@ -1828,8 +2090,14 @@ de	in couple of yr	ERR
 en	in couple of yr	Relative(RelativeTime { amount: 2, unit: Year, direction: Future })
 de	in couple of yrs	ERR
 en	in couple of yrs	Relative(RelativeTime { amount: 2, unit: Year, direction: Future })
+de	in der Freitagnacht um 2	DayTime(DayTime { day: Weekday { day: Saturday, modifier: Some(AfterNight) }, time: Time { hour: 2, minute: 0, second: 0, meridiem: None } })
+en	in der Freitagnacht um 2	ERR
+de	in drei Wochen am Freitag um 8	DayTime(DayTime { day: Weekday { day: Friday, modifier: Some(WeeksAhead(3)) }, time: Time { hour: 8, minute: 0, second: 0, meridiem: None } })
+en	in drei Wochen am Freitag um 8	ERR
 de	in einem Jahr	Relative(RelativeTime { amount: 1, unit: Year, direction: Future })
 en	in einem Jahr	ERR
+de	in einem Jahr und 3 Tagen	RelativeSum([RelativeTime { amount: 1, unit: Year, direction: Future }, RelativeTime { amount: 3, unit: Day, direction: Future }])
+en	in einem Jahr und 3 Tagen	ERR
 de	in einem Monat	Relative(RelativeTime { amount: 1, unit: Month, direction: Future })
 en	in einem Monat	ERR
 de	in einem Tag	Relative(RelativeTime { amount: 1, unit: Day, direction: Future })
@@ -1842,6 +2110,14 @@ de	in einer Stunde	Relative(RelativeTime { amount: 1, unit: Hour, direction: Fut
 en	in einer Stunde	ERR
 de	in einer Woche	Relative(RelativeTime { amount: 1, unit: Week, direction: Future })
 en	in einer Woche	ERR
+de	in einer Woche am Freitag	Day(Weekday { day: Friday, modifier: Some(NextWeek) })
+en	in einer Woche am Freitag	ERR
+de	in five-twenty minutes	ERR
+en	in five-twenty minutes	ERR
+de	in half an hour	ERR
+en	in half an hour	Relative(RelativeTime { amount: 30, unit: Minute, direction: Future })
+de	in nineteen days	ERR
+en	in nineteen days	Relative(RelativeTime { amount: 19, unit: Day, direction: Future })
 de	in one d	ERR
 en	in one d	Relative(RelativeTime { amount: 1, unit: Day, direction: Future })
 de	in one day	ERR
@@ -1859,7 +2135,7 @@ en	in one hr	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in one hrs	ERR
 en	in one hrs	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in one m	ERR
-en	in one m	Relative(RelativeTime { amount: 1, unit: Minute, direction: Future })
+en	in one m	ERR
 de	in one min	ERR
 en	in one min	Relative(RelativeTime { amount: 1, unit: Minute, direction: Future })
 de	in one mins	ERR
@@ -1923,7 +2199,7 @@ en	in three hr	Relative(RelativeTime { amount: 3, unit: Hour, direction: Future 
 de	in three hrs	ERR
 en	in three hrs	Relative(RelativeTime { amount: 3, unit: Hour, direction: Future })
 de	in three m	ERR
-en	in three m	Relative(RelativeTime { amount: 3, unit: Minute, direction: Future })
+en	in three m	ERR
 de	in three min	ERR
 en	in three min	Relative(RelativeTime { amount: 3, unit: Minute, direction: Future })
 de	in three mins	ERR
@@ -1970,6 +2246,12 @@ de	in three yr	ERR
 en	in three yr	Relative(RelativeTime { amount: 3, unit: Year, direction: Future })
 de	in three yrs	ERR
 en	in three yrs	Relative(RelativeTime { amount: 3, unit: Year, direction: Future })
+de	in twenty minutes	ERR
+en	in twenty minutes	Relative(RelativeTime { amount: 20, unit: Minute, direction: Future })
+de	in twenty-five	ERR
+en	in twenty-five	ERR
+de	in twenty-five minutes	ERR
+en	in twenty-five minutes	Relative(RelativeTime { amount: 25, unit: Minute, direction: Future })
 de	in two d	ERR
 en	in two d	Relative(RelativeTime { amount: 2, unit: Day, direction: Future })
 de	in two day	ERR
@@ -1987,7 +2269,7 @@ en	in two hr	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 de	in two hrs	ERR
 en	in two hrs	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 de	in two m	ERR
-en	in two m	Relative(RelativeTime { amount: 2, unit: Minute, direction: Future })
+en	in two m	ERR
 de	in two min	ERR
 en	in two min	Relative(RelativeTime { amount: 2, unit: Minute, direction: Future })
 de	in two mins	ERR
@@ -2078,6 +2360,12 @@ de	last tuesday at 8:15 am	ERR
 en	last tuesday at 8:15 am	DayTime(DayTime { day: Weekday { day: Tuesday, modifier: Some(Last) }, time: Time { hour: 8, minute: 15, second: 0, meridiem: Some(AM) } })
 de	last wed	ERR
 en	last wed	Day(Weekday { day: Wednesday, modifier: Some(Last) })
+de	last week	ERR
+en	last week	ERR
+de	last week friday	ERR
+en	last week friday	Day(Weekday { day: Friday, modifier: Some(LastWeek) })
+de	last weekend	ERR
+en	last weekend	Day(Weekday { day: Saturday, modifier: Some(LastWeek) })
 de	later	ERR
 en	later	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 de	later today	ERR
@@ -2086,16 +2374,40 @@ de	later/later today	ERR
 en	later/later today	ERR
 de	letzte	ERR
 en	letzte	ERR
+de	letzte Woche Freitag	Day(Weekday { day: Friday, modifier: Some(LastWeek) })
+en	letzte Woche Freitag	ERR
+de	letzte Woche Montag	Day(Weekday { day: Monday, modifier: Some(LastWeek) })
+en	letzte Woche Montag	ERR
 de	letzten	ERR
 en	letzten	ERR
 de	letzten Freitag	Day(Weekday { day: Friday, modifier: Some(Last) })
 en	letzten Freitag	ERR
+de	letzten Montag	Day(Weekday { day: Monday, modifier: Some(Last) })
+en	letzten Montag	ERR
+de	letzten Montag um 8 Uhr	DayTime(DayTime { day: Weekday { day: Monday, modifier: Some(Last) }, time: Time { hour: 8, minute: 0, second: 0, meridiem: None } })
+en	letzten Montag um 8 Uhr	ERR
 de	m	ERR
 en	m	ERR
+de	mar. 15	ERR
+en	mar. 15	YearlessDate { day: 15, month: 3, time: None }
+de	march 15 2024	ERR
+en	march 15 2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
+de	march 15 2024 3pm	ERR
+en	march 15 2024 3pm	Absolute(AbsoluteTime { year: 2024, month: 3, day: 15, hour: Some(15), minute: Some(0), second: Some(0), nanosecond: None, timezone: None })
+de	march 15 at 3pm	ERR
+en	march 15 at 3pm	YearlessDate { day: 15, month: 3, time: Some(Time { hour: 15, minute: 0, second: 0, meridiem: None }) }
+de	march 15 at midnight	ERR
+en	march 15 at midnight	ERR
+de	march 15th, 2024	ERR
+en	march 15th, 2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
 de	mi	ERR
 en	mi	ERR
 de	midnight	ERR
 en	midnight	Time(Time { hour: 0, minute: 0, second: 0, meridiem: None })
+de	midnight today	ERR
+en	midnight today	DayTime(DayTime { day: Tomorrow, time: Time { hour: 0, minute: 0, second: 0, meridiem: None } })
+de	midnight tomorrow	ERR
+en	midnight tomorrow	DayTime(DayTime { day: DayAfterTomorrow, time: Time { hour: 0, minute: 0, second: 0, meridiem: None } })
 de	min	ERR
 en	min	ERR
 de	mins	ERR
@@ -2112,8 +2424,14 @@ de	mon	ERR
 en	mon	Day(Weekday { day: Monday, modifier: None })
 de	monday	ERR
 en	monday	Day(Weekday { day: Monday, modifier: None })
+de	monday 9am	ERR
+en	monday 9am	DayTime(DayTime { day: Weekday { day: Monday, modifier: None }, time: Time { hour: 9, minute: 0, second: 0, meridiem: Some(AM) } })
 de	monday at 14:30	ERR
 en	monday at 14:30	DayTime(DayTime { day: Weekday { day: Monday, modifier: None }, time: Time { hour: 14, minute: 30, second: 0, meridiem: None } })
+de	monday at 5	ERR
+en	monday at 5	DayTime(DayTime { day: Weekday { day: Monday, modifier: None }, time: Time { hour: 17, minute: 0, second: 0, meridiem: None } })
+de	monday at half past 3	ERR
+en	monday at half past 3	DayTime(DayTime { day: Weekday { day: Monday, modifier: None }, time: Time { hour: 15, minute: 30, second: 0, meridiem: None } })
 de	month	ERR
 en	month	ERR
 de	month out of range	ERR
@@ -2124,6 +2442,8 @@ de	morgen	Day(Tomorrow)
 en	morgen	ERR
 de	morgen UM 10:00 Uhr	ERR
 en	morgen UM 10:00 Uhr	ERR
+de	morgen in einer Woche um 15 Uhr	DayTime(DayTime { day: AfterNight(8), time: Time { hour: 15, minute: 0, second: 0, meridiem: None } })
+en	morgen in einer Woche um 15 Uhr	ERR
 de	morgen um 10:00	DayTime(DayTime { day: AfterNight(1), time: Time { hour: 10, minute: 0, second: 0, meridiem: None } })
 en	morgen um 10:00	ERR
 de	morgen um 10:00 Uhr	DayTime(DayTime { day: AfterNight(1), time: Time { hour: 10, minute: 0, second: 0, meridiem: None } })
@@ -2134,12 +2454,16 @@ de	morgen um 14:5	ERR
 en	morgen um 14:5	ERR
 de	morgen um 15:30	DayTime(DayTime { day: AfterNight(1), time: Time { hour: 15, minute: 30, second: 0, meridiem: None } })
 en	morgen um 15:30	ERR
+de	morgen um 2 Uhr	DayTime(DayTime { day: Tomorrow, time: Time { hour: 2, minute: 0, second: 0, meridiem: None } })
+en	morgen um 2 Uhr	ERR
 de	morgen um 24:00	ERR
 en	morgen um 24:00	ERR
 de	morning	ERR
 en	morning	ERR
 de	mos	ERR
 en	mos	ERR
+de	nachher	ERR
+en	nachher	ERR
 de	named time (noon, midnight, teatime)	ERR
 en	named time (noon, midnight, teatime)	ERR
 de	neun	ERR
@@ -2152,12 +2476,18 @@ de	next Monday	ERR
 en	next Monday	Day(Weekday { day: Monday, modifier: Some(Next) })
 de	next Monday at 9:00 am	ERR
 en	next Monday at 9:00 am	DayTime(DayTime { day: Weekday { day: Monday, modifier: Some(Next) }, time: Time { hour: 9, minute: 0, second: 0, meridiem: Some(AM) } })
+de	next evening	ERR
+en	next evening	ERR
 de	next fri	ERR
 en	next fri	Day(Weekday { day: Friday, modifier: Some(Next) })
 de	next friday	ERR
 en	next friday	Day(Weekday { day: Friday, modifier: Some(Next) })
+de	next friday 5pm	ERR
+en	next friday 5pm	DayTime(DayTime { day: Weekday { day: Friday, modifier: Some(Next) }, time: Time { hour: 5, minute: 0, second: 0, meridiem: Some(PM) } })
 de	next friday at 9:00 pm	ERR
 en	next friday at 9:00 pm	DayTime(DayTime { day: Weekday { day: Friday, modifier: Some(Next) }, time: Time { hour: 9, minute: 0, second: 0, meridiem: Some(PM) } })
+de	next friday night at 1	ERR
+en	next friday night at 1	ERR
 de	next mon	ERR
 en	next mon	Day(Weekday { day: Monday, modifier: Some(Next) })
 de	next monday	ERR
@@ -2170,6 +2500,14 @@ de	next sunday	ERR
 en	next sunday	Day(Weekday { day: Sunday, modifier: Some(Next) })
 de	next tuesday	ERR
 en	next tuesday	Day(Weekday { day: Tuesday, modifier: Some(Next) })
+de	next week	ERR
+en	next week	ERR
+de	next week friday	ERR
+en	next week friday	Day(Weekday { day: Friday, modifier: Some(NextWeek) })
+de	next week friday at 9	ERR
+en	next week friday at 9	DayTime(DayTime { day: Weekday { day: Friday, modifier: Some(NextWeek) }, time: Time { hour: 9, minute: 0, second: 0, meridiem: None } })
+de	next week on friday	ERR
+en	next week on friday	Day(Weekday { day: Friday, modifier: Some(NextWeek) })
 de	next weekend	ERR
 en	next weekend	Day(Weekday { day: Saturday, modifier: Some(NextWeek) })
 de	night	ERR
@@ -2180,18 +2518,34 @@ de	non-empty	ERR
 en	non-empty	ERR
 de	noon	ERR
 en	noon	Time(Time { hour: 12, minute: 0, second: 0, meridiem: None })
+de	noon friday	ERR
+en	noon friday	DayTime(DayTime { day: Weekday { day: Friday, modifier: None }, time: Time { hour: 12, minute: 0, second: 0, meridiem: None } })
+de	noon today	ERR
+en	noon today	DayTime(DayTime { day: Today, time: Time { hour: 12, minute: 0, second: 0, meridiem: None } })
+de	noon tomorrow	ERR
+en	noon tomorrow	DayTime(DayTime { day: Tomorrow, time: Time { hour: 12, minute: 0, second: 0, meridiem: None } })
 de	now	ERR
 en	now	Now
 de	number	ERR
 en	number	ERR
 de	nächste	ERR
 en	nächste	ERR
+de	nächste Woche Freitag	Day(Weekday { day: Friday, modifier: Some(NextWeek) })
+en	nächste Woche Freitag	ERR
+de	nächste Woche Montag um 9 Uhr	DayTime(DayTime { day: Weekday { day: Monday, modifier: Some(NextWeek) }, time: Time { hour: 9, minute: 0, second: 0, meridiem: None } })
+en	nächste Woche Montag um 9 Uhr	ERR
 de	nächsten	ERR
 en	nächsten	ERR
+de	nächsten Freitag	Day(Weekday { day: Friday, modifier: Some(Next) })
+en	nächsten Freitag	ERR
 de	nächsten Freitag um 21:00	DayTime(DayTime { day: Weekday { day: Friday, modifier: Some(Next) }, time: Time { hour: 21, minute: 0, second: 0, meridiem: None } })
 en	nächsten Freitag um 21:00	ERR
 de	nächsten Montag	Day(Weekday { day: Monday, modifier: Some(Next) })
 en	nächsten Montag	ERR
+de	nächsten Montag um 8 Uhr	DayTime(DayTime { day: Weekday { day: Monday, modifier: Some(Next) }, time: Time { hour: 8, minute: 0, second: 0, meridiem: None } })
+en	nächsten Montag um 8 Uhr	ERR
+de	on march 15th	ERR
+en	on march 15th	YearlessDate { day: 15, month: 3, time: None }
 de	one	ERR
 en	one	ERR
 de	one d ago	ERR
@@ -2211,7 +2565,7 @@ en	one hr ago	Relative(RelativeTime { amount: 1, unit: Hour, direction: Past })
 de	one hrs ago	ERR
 en	one hrs ago	Relative(RelativeTime { amount: 1, unit: Hour, direction: Past })
 de	one m ago	ERR
-en	one m ago	Relative(RelativeTime { amount: 1, unit: Minute, direction: Past })
+en	one m ago	ERR
 de	one min ago	ERR
 en	one min ago	Relative(RelativeTime { amount: 1, unit: Minute, direction: Past })
 de	one mins ago	ERR
@@ -2267,21 +2621,29 @@ en	pm	ERR
 de	quarter past	ERR
 en	quarter past	ERR
 de	quarter past 3	ERR
-en	quarter past 3	Time(Time { hour: 3, minute: 15, second: 0, meridiem: None })
+en	quarter past 3	TwelveHourTime(Time { hour: 3, minute: 15, second: 0, meridiem: None })
 de	quarter past 6	ERR
-en	quarter past 6	Time(Time { hour: 6, minute: 15, second: 0, meridiem: None })
+en	quarter past 6	TwelveHourTime(Time { hour: 6, minute: 15, second: 0, meridiem: None })
 de	quarter past X	ERR
 en	quarter past X	ERR
+de	quarter past four	ERR
+en	quarter past four	TwelveHourTime(Time { hour: 4, minute: 15, second: 0, meridiem: None })
+de	quarter past twelve	ERR
+en	quarter past twelve	TwelveHourTime(Time { hour: 12, minute: 15, second: 0, meridiem: None })
 de	quarter to	ERR
 en	quarter to	ERR
+de	quarter to 1 am	ERR
+en	quarter to 1 am	Time(Time { hour: 0, minute: 45, second: 0, meridiem: None })
 de	quarter to 3	ERR
-en	quarter to 3	Time(Time { hour: 2, minute: 45, second: 0, meridiem: None })
+en	quarter to 3	TwelveHourTime(Time { hour: 2, minute: 45, second: 0, meridiem: None })
 de	quarter to X	ERR
 en	quarter to X	ERR
 de	quarter to midnight	ERR
 en	quarter to midnight	Time(Time { hour: 23, minute: 45, second: 0, meridiem: None })
 de	quarter to noon	ERR
 en	quarter to noon	Time(Time { hour: 11, minute: 45, second: 0, meridiem: None })
+de	quarter to one	ERR
+en	quarter to one	TwelveHourTime(Time { hour: 12, minute: 45, second: 0, meridiem: None })
 de	s	ERR
 en	s	ERR
 de	sa	ERR
@@ -2302,6 +2664,8 @@ de	secs	ERR
 en	secs	ERR
 de	sek	ERR
 en	sek	ERR
+de	sept 3	ERR
+en	sept 3	YearlessDate { day: 3, month: 9, time: None }
 de	seven	ERR
 en	seven	ERR
 de	sieben	ERR
@@ -2310,6 +2674,14 @@ de	six	ERR
 en	six	ERR
 de	so	ERR
 en	so	ERR
+de	sofort	ERR
+en	sofort	ERR
+de	später	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
+en	später	ERR
+de	später am Tag	LaterToday
+en	später am Tag	ERR
+de	später heute	ERR
+en	später heute	ERR
 de	standalone (tonight, EOD)	ERR
 en	standalone (tonight, EOD)	ERR
 de	std	ERR
@@ -2324,10 +2696,20 @@ de	ten	ERR
 en	ten	ERR
 de	the	ERR
 en	the	ERR
+de	the 15th of march 2024	ERR
+en	the 15th of march 2024	Date(StandardDate { day: 15, month: 3, year: 2024 })
+de	the 1st of jan	ERR
+en	the 1st of jan	YearlessDate { day: 1, month: 1, time: None }
+de	the 6th of december	ERR
+en	the 6th of december	YearlessDate { day: 6, month: 12, time: None }
 de	the day after tomorrow	ERR
 en	the day after tomorrow	Day(DayAfterTomorrow)
+de	the day after tomorrow at 9	ERR
+en	the day after tomorrow at 9	DayTime(DayTime { day: DayAfterTomorrow, time: Time { hour: 9, minute: 0, second: 0, meridiem: None } })
 de	the day before yesterday	ERR
 en	the day before yesterday	Day(DayBeforeYesterday)
+de	the day before yesterday at noon	ERR
+en	the day before yesterday at noon	DayTime(DayTime { day: DayBeforeYesterday, time: Time { hour: 12, minute: 0, second: 0, meridiem: None } })
 de	this	ERR
 en	this	ERR
 de	this Friday	ERR
@@ -2336,8 +2718,14 @@ de	this Monday	ERR
 en	this Monday	Day(Weekday { day: Monday, modifier: None })
 de	this afternoon	ERR
 en	this afternoon	DayTime(DayTime { day: Today, time: Time { hour: 13, minute: 0, second: 0, meridiem: None } })
+de	this afternoon at 3	ERR
+en	this afternoon at 3	DayTime(DayTime { day: Today, time: Time { hour: 15, minute: 0, second: 0, meridiem: None } })
 de	this evening	ERR
 en	this evening	DayTime(DayTime { day: Today, time: Time { hour: 18, minute: 0, second: 0, meridiem: None } })
+de	this evening at 3	ERR
+en	this evening at 3	ERR
+de	this evening at 8	ERR
+en	this evening at 8	DayTime(DayTime { day: Today, time: Time { hour: 20, minute: 0, second: 0, meridiem: None } })
 de	this fri	ERR
 en	this fri	Day(Weekday { day: Friday, modifier: None })
 de	this friday	ERR
@@ -2348,6 +2736,10 @@ de	this monday	ERR
 en	this monday	Day(Weekday { day: Monday, modifier: None })
 de	this morning	ERR
 en	this morning	DayTime(DayTime { day: Today, time: Time { hour: 8, minute: 0, second: 0, meridiem: None } })
+de	this morning at 3	ERR
+en	this morning at 3	ERR
+de	this morning at 9	ERR
+en	this morning at 9	DayTime(DayTime { day: Today, time: Time { hour: 9, minute: 0, second: 0, meridiem: None } })
 de	this morning/afternoon/evening	ERR
 en	this morning/afternoon/evening	ERR
 de	this night	ERR
@@ -2356,6 +2748,8 @@ de	this sun	ERR
 en	this sun	Day(Weekday { day: Sunday, modifier: None })
 de	this sunday	ERR
 en	this sunday	Day(Weekday { day: Sunday, modifier: None })
+de	this week friday	ERR
+en	this week friday	Day(Weekday { day: Friday, modifier: Some(This) })
 de	this weekend	ERR
 en	this weekend	Day(Weekday { day: Saturday, modifier: Some(This) })
 de	three	ERR
@@ -2377,7 +2771,7 @@ en	three hr ago	Relative(RelativeTime { amount: 3, unit: Hour, direction: Past }
 de	three hrs ago	ERR
 en	three hrs ago	Relative(RelativeTime { amount: 3, unit: Hour, direction: Past })
 de	three m ago	ERR
-en	three m ago	Relative(RelativeTime { amount: 3, unit: Minute, direction: Past })
+en	three m ago	ERR
 de	three min ago	ERR
 en	three min ago	Relative(RelativeTime { amount: 3, unit: Minute, direction: Past })
 de	three mins ago	ERR
@@ -2426,8 +2820,12 @@ de	three yrs ago	ERR
 en	three yrs ago	Relative(RelativeTime { amount: 3, unit: Year, direction: Past })
 de	thu	ERR
 en	thu	Day(Weekday { day: Thursday, modifier: None })
+de	thurs	ERR
+en	thurs	Day(Weekday { day: Thursday, modifier: None })
 de	thursday	ERR
 en	thursday	Day(Weekday { day: Thursday, modifier: None })
+de	thursday, march 15 2024	ERR
+en	thursday, march 15 2024	ERR
 de	time of day	ERR
 en	time of day	ERR
 de	time unit	ERR
@@ -2442,36 +2840,104 @@ de	today afternoon	ERR
 en	today afternoon	DayTime(DayTime { day: Today, time: Time { hour: 13, minute: 0, second: 0, meridiem: None } })
 de	today at 3:30 pm	ERR
 en	today at 3:30 pm	DayTime(DayTime { day: Today, time: Time { hour: 3, minute: 30, second: 0, meridiem: Some(PM) } })
+de	today at 9	ERR
+en	today at 9	TwelveHourToday(Time { hour: 9, minute: 0, second: 0, meridiem: None })
+de	today at 9pm	ERR
+en	today at 9pm	DayTime(DayTime { day: Today, time: Time { hour: 9, minute: 0, second: 0, meridiem: Some(PM) } })
+de	today at half past 11	ERR
+en	today at half past 11	TwelveHourToday(Time { hour: 11, minute: 30, second: 0, meridiem: None })
+de	today at half past 3	ERR
+en	today at half past 3	TwelveHourToday(Time { hour: 3, minute: 30, second: 0, meridiem: None })
+de	today at midnight	ERR
+en	today at midnight	DayTime(DayTime { day: Tomorrow, time: Time { hour: 0, minute: 0, second: 0, meridiem: None } })
+de	today at quarter to 4	ERR
+en	today at quarter to 4	TwelveHourToday(Time { hour: 3, minute: 45, second: 0, meridiem: None })
 de	today evening	ERR
 en	today evening	DayTime(DayTime { day: Today, time: Time { hour: 18, minute: 0, second: 0, meridiem: None } })
 de	tomorrow	ERR
 en	tomorrow	Day(Tomorrow)
+de	tomorrow 14:30	ERR
+en	tomorrow 14:30	DayTime(DayTime { day: Tomorrow, time: Time { hour: 14, minute: 30, second: 0, meridiem: None } })
+de	tomorrow 3pm	ERR
+en	tomorrow 3pm	DayTime(DayTime { day: Tomorrow, time: Time { hour: 3, minute: 0, second: 0, meridiem: Some(PM) } })
+de	tomorrow 9	ERR
+en	tomorrow 9	ERR
 de	tomorrow afternoon	ERR
 en	tomorrow afternoon	DayTime(DayTime { day: Tomorrow, time: Time { hour: 13, minute: 0, second: 0, meridiem: None } })
+de	tomorrow at 0	ERR
+en	tomorrow at 0	ERR
 de	tomorrow at 10:00 am	ERR
 en	tomorrow at 10:00 am	DayTime(DayTime { day: Tomorrow, time: Time { hour: 10, minute: 0, second: 0, meridiem: Some(AM) } })
+de	tomorrow at 12	ERR
+en	tomorrow at 12	DayTime(DayTime { day: Tomorrow, time: Time { hour: 12, minute: 0, second: 0, meridiem: None } })
 de	tomorrow at 12:00	ERR
 en	tomorrow at 12:00	DayTime(DayTime { day: Tomorrow, time: Time { hour: 12, minute: 0, second: 0, meridiem: None } })
+de	tomorrow at 13	ERR
+en	tomorrow at 13	ERR
 de	tomorrow at 13:00 pm	ERR
 en	tomorrow at 13:00 pm	ERR
 de	tomorrow at 24:00	ERR
 en	tomorrow at 24:00	ERR
 de	tomorrow at 2:00 pm	ERR
 en	tomorrow at 2:00 pm	DayTime(DayTime { day: Tomorrow, time: Time { hour: 2, minute: 0, second: 0, meridiem: Some(PM) } })
+de	tomorrow at 3:30	ERR
+en	tomorrow at 3:30	DayTime(DayTime { day: Tomorrow, time: Time { hour: 3, minute: 30, second: 0, meridiem: None } })
 de	tomorrow at 3:30 pm	ERR
 en	tomorrow at 3:30 pm	DayTime(DayTime { day: Tomorrow, time: Time { hour: 3, minute: 30, second: 0, meridiem: Some(PM) } })
 de	tomorrow at 3pm	ERR
 en	tomorrow at 3pm	DayTime(DayTime { day: Tomorrow, time: Time { hour: 3, minute: 0, second: 0, meridiem: Some(PM) } })
+de	tomorrow at 9	ERR
+en	tomorrow at 9	DayTime(DayTime { day: Tomorrow, time: Time { hour: 9, minute: 0, second: 0, meridiem: None } })
 de	tomorrow at 9:05 am	ERR
 en	tomorrow at 9:05 am	DayTime(DayTime { day: Tomorrow, time: Time { hour: 9, minute: 5, second: 0, meridiem: Some(AM) } })
 de	tomorrow at 9:5 am	ERR
 en	tomorrow at 9:5 am	ERR
+de	tomorrow at half past 3	ERR
+en	tomorrow at half past 3	DayTime(DayTime { day: Tomorrow, time: Time { hour: 15, minute: 30, second: 0, meridiem: None } })
+de	tomorrow at midnight	ERR
+en	tomorrow at midnight	DayTime(DayTime { day: DayAfterTomorrow, time: Time { hour: 0, minute: 0, second: 0, meridiem: None } })
+de	tomorrow at nine pm	ERR
+en	tomorrow at nine pm	DayTime(DayTime { day: Tomorrow, time: Time { hour: 9, minute: 0, second: 0, meridiem: Some(PM) } })
+de	tomorrow at noon	ERR
+en	tomorrow at noon	DayTime(DayTime { day: Tomorrow, time: Time { hour: 12, minute: 0, second: 0, meridiem: None } })
+de	tomorrow at quarter to 9	ERR
+en	tomorrow at quarter to 9	DayTime(DayTime { day: Tomorrow, time: Time { hour: 8, minute: 45, second: 0, meridiem: None } })
 de	tomorrow evening	ERR
 en	tomorrow evening	DayTime(DayTime { day: Tomorrow, time: Time { hour: 18, minute: 0, second: 0, meridiem: None } })
+de	tomorrow evening at 8	ERR
+en	tomorrow evening at 8	DayTime(DayTime { day: Tomorrow, time: Time { hour: 20, minute: 0, second: 0, meridiem: None } })
+de	tomorrow midnight	ERR
+en	tomorrow midnight	DayTime(DayTime { day: DayAfterTomorrow, time: Time { hour: 0, minute: 0, second: 0, meridiem: None } })
 de	tomorrow morning	ERR
 en	tomorrow morning	DayTime(DayTime { day: Tomorrow, time: Time { hour: 8, minute: 0, second: 0, meridiem: None } })
+de	tomorrow night at 12	ERR
+en	tomorrow night at 12	DayTime(DayTime { day: DayAfterTomorrow, time: Time { hour: 0, minute: 0, second: 0, meridiem: None } })
+de	tomorrow noon	ERR
+en	tomorrow noon	DayTime(DayTime { day: Tomorrow, time: Time { hour: 12, minute: 0, second: 0, meridiem: None } })
 de	tonight	ERR
 en	tonight	DayTime(DayTime { day: Today, time: Time { hour: 20, minute: 0, second: 0, meridiem: None } })
+de	tonight at 1	ERR
+en	tonight at 1	Time(Time { hour: 1, minute: 0, second: 0, meridiem: None })
+de	tonight at 12	ERR
+en	tonight at 12	DayTime(DayTime { day: Tomorrow, time: Time { hour: 0, minute: 0, second: 0, meridiem: None } })
+de	tonight at 14:00	ERR
+en	tonight at 14:00	ERR
+de	tonight at 2	ERR
+en	tonight at 2	Time(Time { hour: 2, minute: 0, second: 0, meridiem: None })
+de	tonight at 2am	ERR
+en	tonight at 2am	Time(Time { hour: 2, minute: 0, second: 0, meridiem: None })
+de	tonight at 4	ERR
+en	tonight at 4	Time(Time { hour: 4, minute: 0, second: 0, meridiem: None })
+de	tonight at 4:30	ERR
+en	tonight at 4:30	Time(Time { hour: 4, minute: 30, second: 0, meridiem: None })
+de	tonight at 5	ERR
+en	tonight at 5	DayTime(DayTime { day: Today, time: Time { hour: 17, minute: 0, second: 0, meridiem: None } })
+de	tonight at 9	ERR
+en	tonight at 9	DayTime(DayTime { day: Today, time: Time { hour: 21, minute: 0, second: 0, meridiem: None } })
+de	tonight at 9pm	ERR
+en	tonight at 9pm	DayTime(DayTime { day: Today, time: Time { hour: 9, minute: 0, second: 0, meridiem: Some(PM) } })
+de	tonight at midnight	ERR
+en	tonight at midnight	DayTime(DayTime { day: Tomorrow, time: Time { hour: 0, minute: 0, second: 0, meridiem: None } })
 de	tue	ERR
 en	tue	Day(Weekday { day: Tuesday, modifier: None })
 de	tuesday	ERR
@@ -2495,7 +2961,7 @@ en	two hr ago	Relative(RelativeTime { amount: 2, unit: Hour, direction: Past })
 de	two hrs ago	ERR
 en	two hrs ago	Relative(RelativeTime { amount: 2, unit: Hour, direction: Past })
 de	two m ago	ERR
-en	two m ago	Relative(RelativeTime { amount: 2, unit: Minute, direction: Past })
+en	two m ago	ERR
 de	two min ago	ERR
 en	two min ago	Relative(RelativeTime { amount: 2, unit: Minute, direction: Past })
 de	two mins ago	ERR
@@ -2546,6 +3012,10 @@ de	uhr	ERR
 en	uhr	ERR
 de	um	ERR
 en	um	ERR
+de	um acht	TwelveHourTime(Time { hour: 8, minute: 0, second: 0, meridiem: None })
+en	um acht	ERR
+de	um halb acht	TwelveHourTime(Time { hour: 7, minute: 30, second: 0, meridiem: None })
+en	um halb acht	ERR
 de	unexpected token	ERR
 en	unexpected token	ERR
 de	unexpected {found}	ERR
@@ -2556,6 +3026,8 @@ de	vor	ERR
 en	vor	ERR
 de	vor 1 Tag	Relative(RelativeTime { amount: 1, unit: Day, direction: Past })
 en	vor 1 Tag	ERR
+de	vor 1,5 Tagen	RelativeSum([RelativeTime { amount: 1, unit: Day, direction: Past }, RelativeTime { amount: 12, unit: Hour, direction: Past }])
+en	vor 1,5 Tagen	ERR
 de	vor 10 Minuten	Relative(RelativeTime { amount: 10, unit: Minute, direction: Past })
 en	vor 10 Minuten	ERR
 de	vor 2 Minuten	Relative(RelativeTime { amount: 2, unit: Minute, direction: Past })
@@ -2588,6 +3060,26 @@ de	vor einer Stunde	Relative(RelativeTime { amount: 1, unit: Hour, direction: Pa
 en	vor einer Stunde	ERR
 de	vor einer Woche	Relative(RelativeTime { amount: 1, unit: Week, direction: Past })
 en	vor einer Woche	ERR
+de	vorgestern	Day(DayBeforeYesterday)
+en	vorgestern	ERR
+de	vorgestern Abend	DayTime(DayTime { day: DayBeforeYesterday, time: Time { hour: 18, minute: 0, second: 0, meridiem: None } })
+en	vorgestern Abend	ERR
+de	vorgestern um 8 Uhr	DayTime(DayTime { day: DayBeforeYesterday, time: Time { hour: 8, minute: 0, second: 0, meridiem: None } })
+en	vorgestern um 8 Uhr	ERR
+de	vorigen Freitag	Day(Weekday { day: Friday, modifier: Some(Last) })
+en	vorigen Freitag	ERR
+de	vorletzte Woche Freitag	Day(Weekday { day: Friday, modifier: Some(WeekBeforeLast) })
+en	vorletzte Woche Freitag	ERR
+de	vorletzte Woche Montag	Day(Weekday { day: Monday, modifier: Some(WeekBeforeLast) })
+en	vorletzte Woche Montag	ERR
+de	vorletzte Woche Sonntag	Day(Weekday { day: Sunday, modifier: Some(WeekBeforeLast) })
+en	vorletzte Woche Sonntag	ERR
+de	vorletzten Freitag	Day(Weekday { day: Friday, modifier: Some(BeforeLast) })
+en	vorletzten Freitag	ERR
+de	vorletzten Montag	Day(Weekday { day: Monday, modifier: Some(BeforeLast) })
+en	vorletzten Montag	ERR
+de	vorletzter Sonntag	Day(Weekday { day: Sunday, modifier: Some(BeforeLast) })
+en	vorletzter Sonntag	ERR
 de	w	ERR
 en	w	ERR
 de	wed	ERR
@@ -2614,17 +3106,53 @@ de	years	ERR
 en	years	ERR
 de	yesterday	ERR
 en	yesterday	Day(Yesterday)
+de	yesterday 3pm	ERR
+en	yesterday 3pm	DayTime(DayTime { day: Yesterday, time: Time { hour: 3, minute: 0, second: 0, meridiem: Some(PM) } })
 de	yesterday at 3pm	ERR
 en	yesterday at 3pm	DayTime(DayTime { day: Yesterday, time: Time { hour: 3, minute: 0, second: 0, meridiem: Some(PM) } })
+de	yesterday at half past 3	ERR
+en	yesterday at half past 3	DayTime(DayTime { day: Yesterday, time: Time { hour: 15, minute: 30, second: 0, meridiem: None } })
+de	yesterday at midnight	ERR
+en	yesterday at midnight	DayTime(DayTime { day: Today, time: Time { hour: 0, minute: 0, second: 0, meridiem: None } })
 de	yr	ERR
 en	yr	ERR
 de	yrs	ERR
 en	yrs	ERR
 de	zehn	ERR
 en	zehn	ERR
+de	zehn nach acht	TwelveHourTime(Time { hour: 8, minute: 10, second: 0, meridiem: None })
+en	zehn nach acht	ERR
 de	zwei	ERR
 en	zwei	ERR
 de	{:04}-{:02}-{:02}	ERR
 en	{:04}-{:02}-{:02}	ERR
 de	{ERR_TIMEZONE_CONVERSION}: {e}	ERR
 en	{ERR_TIMEZONE_CONVERSION}: {e}	ERR
+de	Übermorgen	Day(DayAfterTomorrow)
+en	Übermorgen	ERR
+de	übermorgen	Day(DayAfterTomorrow)
+en	übermorgen	ERR
+de	übermorgen früh	DayTime(DayTime { day: AfterNight(2), time: Time { hour: 8, minute: 0, second: 0, meridiem: None } })
+en	übermorgen früh	ERR
+de	übermorgen um 10 Uhr	DayTime(DayTime { day: AfterNight(2), time: Time { hour: 10, minute: 0, second: 0, meridiem: None } })
+en	übermorgen um 10 Uhr	ERR
+de	übermorgen um 15 Uhr	DayTime(DayTime { day: AfterNight(2), time: Time { hour: 15, minute: 0, second: 0, meridiem: None } })
+en	übermorgen um 15 Uhr	ERR
+de	übernächste Woche Freitag	Day(Weekday { day: Friday, modifier: Some(WeekAfterNext) })
+en	übernächste Woche Freitag	ERR
+de	übernächste Woche Montag	Day(Weekday { day: Monday, modifier: Some(WeekAfterNext) })
+en	übernächste Woche Montag	ERR
+de	übernächste Woche Sonntag um 9 Uhr	DayTime(DayTime { day: Weekday { day: Sunday, modifier: Some(WeekAfterNext) }, time: Time { hour: 9, minute: 0, second: 0, meridiem: None } })
+en	übernächste Woche Sonntag um 9 Uhr	ERR
+de	übernächste Woche Sonntag um Mitternacht	ERR
+en	übernächste Woche Sonntag um Mitternacht	ERR
+de	übernächste Woche Sonntagnacht um 2	DayTime(DayTime { day: Weekday { day: Monday, modifier: Some(WeeksAhead(3)) }, time: Time { hour: 2, minute: 0, second: 0, meridiem: None } })
+en	übernächste Woche Sonntagnacht um 2	ERR
+de	übernächste Woche in der Sonntagnacht um 2	DayTime(DayTime { day: Weekday { day: Monday, modifier: Some(WeeksAhead(3)) }, time: Time { hour: 2, minute: 0, second: 0, meridiem: None } })
+en	übernächste Woche in der Sonntagnacht um 2	ERR
+de	übernächsten Freitag	Day(Weekday { day: Friday, modifier: Some(AfterNext) })
+en	übernächsten Freitag	ERR
+de	übernächsten Freitag um 8 Uhr	DayTime(DayTime { day: Weekday { day: Friday, modifier: Some(AfterNext) }, time: Time { hour: 8, minute: 0, second: 0, meridiem: None } })
+en	übernächsten Freitag um 8 Uhr	ERR
+de	übernächster Montag	Day(Weekday { day: Monday, modifier: Some(AfterNext) })
+en	übernächster Montag	ERR

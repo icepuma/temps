@@ -35,29 +35,30 @@ fn try_resolve(
     provider.parse_expression(parse(input, language)?)
 }
 
-/// Assert that `input` is rejected as an arithmetic overflow: the error every
-/// result outside chrono's range is reported as.
-fn assert_overflow(provider: &ChronoProvider, input: &str, language: Language) {
+/// Assert that `input` is rejected as out of range: the error every result
+/// outside chrono's range is reported as.
+fn assert_out_of_range(provider: &ChronoProvider, input: &str, language: Language) {
     let result = try_resolve(provider, input, language);
     assert!(
-        matches!(result, Err(TempsError::ArithmeticOverflow { .. })),
-        "expected overflow for {input:?}, got {result:?}"
+        matches!(result, Err(TempsError::OutOfRange { .. })),
+        "expected out of range for {input:?}, got {result:?}"
     );
 }
 
-/// Assert that `input` is rejected as an arithmetic overflow whose message is
-/// `expected`, so the error names the real cause.
-fn assert_overflow_saying(
-    provider: &ChronoProvider,
-    input: &str,
-    language: Language,
-    expected: &str,
-) {
+/// Assert that `input` fails with the message `expected`, so the error names
+/// the real cause: an [`TempsError::ArithmeticOverflow`] for
+/// [`errors::ERR_AMOUNT_OUT_OF_RANGE`], else an [`TempsError::OutOfRange`].
+fn assert_fails_saying(provider: &ChronoProvider, input: &str, language: Language, expected: &str) {
     match try_resolve(provider, input, language) {
-        Err(TempsError::ArithmeticOverflow { operation }) => {
-            assert_eq!(operation, expected, "wrong overflow message for {input:?}")
+        Err(TempsError::ArithmeticOverflow { operation })
+            if expected == errors::ERR_AMOUNT_OUT_OF_RANGE =>
+        {
+            assert_eq!(operation, expected, "wrong message for {input:?}")
         }
-        other => panic!("expected overflow for {input:?}, got {other:?}"),
+        Err(TempsError::OutOfRange { message }) if expected != errors::ERR_AMOUNT_OUT_OF_RANGE => {
+            assert_eq!(message, expected, "wrong message for {input:?}")
+        }
+        other => panic!("expected {expected:?} for {input:?}, got {other:?}"),
     }
 }
 
@@ -412,38 +413,38 @@ fn month_and_year_offsets_past_the_range_report_overflow() {
         ("vor 300000 Jahren", Language::German),
         ("in 3600000 Monaten", Language::German),
     ] {
-        assert_overflow_saying(&provider, input, language, errors::ERR_AMOUNT_OUT_OF_RANGE);
+        assert_fails_saying(&provider, input, language, errors::ERR_RESULT_OUT_OF_RANGE);
     }
 
     assert!(matches!(
         parse_to_datetime("in 300000 years", Language::English),
-        Err(TempsError::ArithmeticOverflow { .. })
+        Err(TempsError::OutOfRange { .. })
     ));
 
     // One month past either end of the range, from its last and first dates.
     let last = ChronoProvider::at(on_the_last_date());
     for input in ["in 1 month", "in 1 year", "in 12 months"] {
-        assert_overflow_saying(
+        assert_fails_saying(
             &last,
             input,
             Language::English,
-            errors::ERR_AMOUNT_OUT_OF_RANGE,
+            errors::ERR_RESULT_OUT_OF_RANGE,
         );
     }
     let first = ChronoProvider::at(on_the_first_date());
     for input in ["1 month ago", "1 year ago"] {
-        assert_overflow_saying(
+        assert_fails_saying(
             &first,
             input,
             Language::English,
-            errors::ERR_AMOUNT_OUT_OF_RANGE,
+            errors::ERR_RESULT_OUT_OF_RANGE,
         );
     }
-    assert_overflow_saying(
+    assert_fails_saying(
         &first,
         "vor einem Monat",
         Language::German,
-        errors::ERR_AMOUNT_OUT_OF_RANGE,
+        errors::ERR_RESULT_OUT_OF_RANGE,
     );
 }
 
@@ -464,7 +465,7 @@ fn day_references_off_the_calendar_report_overflow() {
         ("übermorgen", Language::German),
         ("morgen um 10:00", Language::German),
     ] {
-        assert_overflow_saying(&last, input, language, errors::ERR_RESULT_OUT_OF_RANGE);
+        assert_fails_saying(&last, input, language, errors::ERR_RESULT_OUT_OF_RANGE);
     }
     // Still today: nothing to overflow.
     assert_eq!(
@@ -483,7 +484,7 @@ fn day_references_off_the_calendar_report_overflow() {
         ("vorgestern", Language::German),
         ("gestern um 15:00", Language::German),
     ] {
-        assert_overflow_saying(&first, input, language, errors::ERR_RESULT_OUT_OF_RANGE);
+        assert_fails_saying(&first, input, language, errors::ERR_RESULT_OUT_OF_RANGE);
     }
     assert_eq!(
         resolve(&first, "today at 5 pm", Language::English).date_naive(),
@@ -811,7 +812,7 @@ fn invalid_programmatic_inputs_are_rejected() {
     });
     assert!(matches!(
         provider.parse_expression(negative_relative),
-        Err(TempsError::DateCalculationError { .. })
+        Err(TempsError::InvalidAmount { amount: -1 })
     ));
 
     // A minute without an hour is not a time that can be honoured.
@@ -856,14 +857,24 @@ fn a_relative_sum_overflows_like_a_single_amount() {
 // is the runner for one zone.
 
 /// Re-run this test binary with `TZ` set, executing only the ignored tests
-/// whose name contains `filter`.
-fn run_zone_suite(zone: &str, filter: &str) {
+/// whose name contains `filter`, and check that exactly `expected` of them ran,
+/// so a renamed or deleted test cannot drop out of its suite unnoticed.
+///
+/// A missing zone file fails the suite: skipping it would let a machine
+/// without the time zone database pass without running anything. Set
+/// `TEMPS_ALLOW_MISSING_TZDATA=1` to skip instead.
+fn run_zone_suite(zone: &str, filter: &str, expected: usize) {
     use std::path::PathBuf;
     use std::process::Command;
 
     let tzdir = std::env::var("TZDIR").unwrap_or_else(|_| "/usr/share/zoneinfo".to_string());
     let zone_file = PathBuf::from(&tzdir).join(zone);
     if !zone_file.exists() {
+        assert!(
+            std::env::var_os("TEMPS_ALLOW_MISSING_TZDATA").is_some_and(|value| value == "1"),
+            "no time zone database entry at {zone_file:?} for {filter}; install tzdata, point \
+             TZDIR at it, or set TEMPS_ALLOW_MISSING_TZDATA=1 to skip"
+        );
         eprintln!("skipping {filter}: no time zone database entry at {zone_file:?}");
         return;
     }
@@ -881,73 +892,79 @@ fn run_zone_suite(zone: &str, filter: &str) {
         output.status.success(),
         "TZ={zone} {filter} failed\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
     );
-    assert!(
-        !matched_no_tests(&stdout),
-        "TZ={zone} {filter} matched no tests; has one been renamed?\n{stdout}"
+    assert_eq!(
+        tests_run(&stdout),
+        Some(expected),
+        "TZ={zone} {filter} ran an unexpected number of tests; was one added, renamed or \
+         removed?\n{stdout}"
     );
 }
 
-/// Whether a libtest run's output says its filter selected no tests.
+/// How many tests a libtest run's `running N tests` header says it ran.
 ///
-/// Read from the whole `running N tests` header line: a substring match on the
-/// summary would also find `0 passed` inside `10 passed`.
-fn matched_no_tests(stdout: &str) -> bool {
-    stdout.lines().any(|line| line.trim() == "running 0 tests")
+/// Read from the whole header line: a substring match on the summary would
+/// also find `0 passed` inside `10 passed`.
+fn tests_run(stdout: &str) -> Option<usize> {
+    stdout.lines().find_map(|line| {
+        let count = line.trim().strip_prefix("running ")?;
+        count
+            .strip_suffix(" tests")
+            .or_else(|| count.strip_suffix(" test"))?
+            .parse()
+            .ok()
+    })
 }
 
-/// The guard must tell an empty run from one that passed 10, 20, … tests, whose
-/// summary also contains the text `0 passed`.
+/// The count comes from the header line, not from the summary, which also
+/// contains `0 passed` in a run of 10.
 #[test]
-fn zone_suite_guard_only_flags_a_run_that_matched_nothing() {
-    let summary = |count: usize| {
+fn zone_suite_counts_the_tests_from_the_header() {
+    let output = |count: usize| {
+        let noun = if count == 1 { "test" } else { "tests" };
         format!(
-            "\nrunning {count} tests\n\ntest result: ok. {count} passed; 0 failed; 0 ignored; \
+            "\nrunning {count} {noun}\n\ntest result: ok. {count} passed; 0 failed; 0 ignored; \
              0 measured; 18 filtered out; finished in 0.00s\n\n"
         )
     };
-
-    assert!(matched_no_tests(&summary(0)));
-    for count in [1, 3, 10, 20, 100, 110] {
-        assert!(
-            !matched_no_tests(&summary(count)),
-            "a run of {count} passing tests is not an empty run"
-        );
+    for count in [0, 1, 3, 10, 20, 100, 110] {
+        assert_eq!(tests_run(&output(count)), Some(count));
     }
+    assert_eq!(tests_run("no header"), None);
 }
 
 #[test]
 fn us_eastern_suite() {
-    run_zone_suite("America/New_York", "zone_pinned::us_eastern");
+    run_zone_suite("America/New_York", "zone_pinned::us_eastern", 12);
 }
 
 #[test]
 fn havana_suite() {
-    run_zone_suite("America/Havana", "zone_pinned::havana");
+    run_zone_suite("America/Havana", "zone_pinned::havana", 2);
 }
 
 #[test]
 fn apia_suite() {
-    run_zone_suite("Pacific/Apia", "zone_pinned::apia");
+    run_zone_suite("Pacific/Apia", "zone_pinned::apia", 1);
 }
 
 #[test]
 fn santiago_suite() {
-    run_zone_suite("America/Santiago", "zone_pinned::santiago");
+    run_zone_suite("America/Santiago", "zone_pinned::santiago", 2);
 }
 
 #[test]
 fn tokyo_suite() {
-    run_zone_suite("Asia/Tokyo", "zone_pinned::tokyo");
+    run_zone_suite("Asia/Tokyo", "zone_pinned::tokyo", 6);
 }
 
 #[test]
 fn berlin_suite() {
-    run_zone_suite("Europe/Berlin", "zone_pinned::berlin");
+    run_zone_suite("Europe/Berlin", "zone_pinned::berlin", 7);
 }
 
 #[test]
 fn azores_suite() {
-    run_zone_suite("Atlantic/Azores", "zone_pinned::azores");
+    run_zone_suite("Atlantic/Azores", "zone_pinned::azores", 1);
 }
 
 /// Tests that only make sense in a specific time zone.
@@ -1031,6 +1048,32 @@ mod zone_pinned {
                 (result.hour(), result.minute(), result.second()),
                 (0, 0, 0),
                 "{input:?} should be midnight"
+            );
+        }
+    }
+
+    /// The English night and midnight forms on the night of the 2027-03-14
+    /// spring-forward: the small hours fall on the next calendar day, and a
+    /// time in the gap moves forward by the gap.
+    #[test]
+    #[ignore = "requires TZ=America/New_York; run via us_eastern_suite"]
+    fn us_eastern_english_night_forms_cross_spring_forward() {
+        // 2027-03-13 22:00 EST
+        let provider = ChronoProvider::at(instant_at_utc(2027, 3, 14, 3, 0));
+        for (input, expected) in [
+            ("tonight at 1", "2027-03-14T01:00-05:00"),
+            ("tonight at 2:30", "2027-03-14T03:30-04:00"),
+            ("tonight at 4", "2027-03-14T04:00-04:00"),
+            ("today at midnight", "2027-03-14T00:00-05:00"),
+            ("tomorrow at midnight", "2027-03-15T00:00-04:00"),
+            ("tomorrow at 9", "2027-03-14T09:00-04:00"),
+            ("half past 2", "2027-03-14T03:30-04:00"),
+        ] {
+            let resolved = resolve(&provider, input, Language::English);
+            assert_eq!(
+                resolved.format("%Y-%m-%dT%H:%M%:z").to_string(),
+                expected,
+                "{input:?}"
             );
         }
     }
@@ -1179,12 +1222,7 @@ mod zone_pinned {
                 (format!("in {amount} days"), Language::English),
                 (format!("in {amount} Tagen"), Language::German),
             ] {
-                assert_overflow_saying(
-                    &provider,
-                    &input,
-                    language,
-                    errors::ERR_AMOUNT_OUT_OF_RANGE,
-                );
+                assert_fails_saying(&provider, &input, language, errors::ERR_RESULT_OUT_OF_RANGE);
             }
         }
 
@@ -1198,7 +1236,7 @@ mod zone_pinned {
             "15:00 is still within range"
         );
         for input in ["23:00", "11 pm", "tonight", "today at 11 pm"] {
-            assert_overflow_saying(
+            assert_fails_saying(
                 &provider,
                 input,
                 Language::English,
@@ -1230,7 +1268,7 @@ mod zone_pinned {
             ("in 2 months", Language::English),
             ("in 2 Monaten", Language::German),
         ] {
-            assert_overflow_saying(&provider, input, language, errors::ERR_AMOUNT_OUT_OF_RANGE);
+            assert_fails_saying(&provider, input, language, errors::ERR_RESULT_OUT_OF_RANGE);
         }
 
         // One month less stays in range.
@@ -1252,13 +1290,13 @@ mod zone_pinned {
         // exist; one more hour is past the UTC range as well.
         let hours_to_first_instant = (base.naive_utc() - NaiveDateTime::MIN).num_hours();
         for amount in [hours_to_first_instant, hours_to_first_instant + 1] {
-            assert_overflow(&provider, &format!("{amount} hours ago"), Language::English);
-            assert_overflow(
+            assert_out_of_range(&provider, &format!("{amount} hours ago"), Language::English);
+            assert_out_of_range(
                 &provider,
                 &format!("{} seconds ago", amount * 3600),
                 Language::English,
             );
-            assert_overflow(
+            assert_out_of_range(
                 &provider,
                 &format!("vor {amount} Stunden"),
                 Language::German,
@@ -1267,7 +1305,7 @@ mod zone_pinned {
 
         let edge = ChronoProvider::at(local_instant(NaiveDateTime::MIN + TimeDelta::minutes(30)));
         for input in ["1 hour ago", "60 minutes ago", "3600 seconds ago"] {
-            assert_overflow(&edge, input, Language::English);
+            assert_out_of_range(&edge, input, Language::English);
         }
         let result = resolve(&edge, "29 minutes ago", Language::English);
         assert_eq!(result.date_naive(), NaiveDate::MIN);
@@ -1429,14 +1467,14 @@ mod zone_pinned {
         // The first nine hours past the wall clock's end are still within the
         // UTC range; the tenth is not.
         for amount in (1..=10).map(|hours| hours_to_last_hour + hours) {
-            assert_overflow(&provider, &format!("in {amount} hours"), Language::English);
-            assert_overflow(&provider, &format!("in {amount} Stunden"), Language::German);
-            assert_overflow(
+            assert_out_of_range(&provider, &format!("in {amount} hours"), Language::English);
+            assert_out_of_range(&provider, &format!("in {amount} Stunden"), Language::German);
+            assert_out_of_range(
                 &provider,
                 &format!("in {} minutes", amount * 60),
                 Language::English,
             );
-            assert_overflow(
+            assert_out_of_range(
                 &provider,
                 &format!("in {} seconds", amount * 3600),
                 Language::English,
@@ -1446,7 +1484,7 @@ mod zone_pinned {
         // Half an hour before the end, even the shortest step can overflow.
         let edge = ChronoProvider::at(local_instant(NaiveDateTime::MAX - TimeDelta::minutes(30)));
         for input in ["later", "in 1 hour", "in 60 minutes", "in 3600 seconds"] {
-            assert_overflow(&edge, input, Language::English);
+            assert_out_of_range(&edge, input, Language::English);
         }
         let result = resolve(&edge, "in 29 minutes", Language::English);
         assert_eq!(result.date_naive(), NaiveDate::MAX);
@@ -1475,12 +1513,7 @@ mod zone_pinned {
                 (format!("{amount} days ago"), Language::English),
                 (format!("vor {amount} Tagen"), Language::German),
             ] {
-                assert_overflow_saying(
-                    &provider,
-                    &input,
-                    language,
-                    errors::ERR_AMOUNT_OUT_OF_RANGE,
-                );
+                assert_fails_saying(&provider, &input, language, errors::ERR_RESULT_OUT_OF_RANGE);
             }
         }
 
@@ -1488,8 +1521,8 @@ mod zone_pinned {
         // are out of range too, and no relative amount is to blame.
         let provider =
             ChronoProvider::at(local_instant(NaiveDate::MIN.and_hms_opt(12, 0, 0).unwrap()));
-        for input in ["today", "midnight", "3 am", "today at 3 am"] {
-            assert_overflow_saying(
+        for input in ["today", "today at 3 am"] {
+            assert_fails_saying(
                 &provider,
                 input,
                 Language::English,
@@ -1497,6 +1530,20 @@ mod zone_pinned {
             );
         }
         assert_eq!(resolve(&provider, "noon", Language::English).hour(), 12);
+        // A bare time whose reading today is out of range but before now has
+        // passed: it is tomorrow's.
+        for (input, hour) in [("midnight", 0), ("3 am", 3)] {
+            let resolved = resolve(&provider, input, Language::English);
+            assert_eq!(
+                resolved.naive_local(),
+                NaiveDate::MIN
+                    .succ_opt()
+                    .unwrap()
+                    .and_hms_opt(hour, 0, 0)
+                    .unwrap(),
+                "{input:?}"
+            );
+        }
     }
 
     /// The mirror image of the US Eastern month overflow, at the start of the
@@ -1520,7 +1567,7 @@ mod zone_pinned {
             ("2 months ago", Language::English),
             ("vor 2 Monaten", Language::German),
         ] {
-            assert_overflow_saying(&provider, input, language, errors::ERR_AMOUNT_OUT_OF_RANGE);
+            assert_fails_saying(&provider, input, language, errors::ERR_RESULT_OUT_OF_RANGE);
         }
 
         // One month less stays in range.
@@ -1537,7 +1584,7 @@ mod zone_pinned {
     fn tokyo_day_at_time_on_the_first_date_does_not_need_its_midnight() {
         let first =
             ChronoProvider::at(local_instant(NaiveDate::MIN.and_hms_opt(12, 0, 0).unwrap()));
-        assert_overflow(&first, "today", Language::English);
+        assert_out_of_range(&first, "today", Language::English);
 
         for (with_day, bare, language) in [
             ("today at 3 pm", "3 pm", Language::English),
@@ -1564,7 +1611,7 @@ mod zone_pinned {
                 .and_hms_opt(12, 0, 0)
                 .unwrap(),
         ));
-        assert_overflow(&second, "yesterday", Language::English);
+        assert_out_of_range(&second, "yesterday", Language::English);
         let three_pm = local_instant(NaiveDate::MIN.and_hms_opt(15, 0, 0).unwrap());
         for (input, language) in [
             ("yesterday at 3 pm", Language::English),
@@ -1617,7 +1664,7 @@ mod zone_pinned {
     /// times, which do not read the pin, still resolve.
     fn assert_pin_is_rejected(provider: &ChronoProvider, in_range: &[&str]) {
         for input in in_range {
-            assert_overflow_saying(provider, input, Language::English, ERR_PIN_OUT_OF_RANGE);
+            assert_fails_saying(provider, input, Language::English, ERR_PIN_OUT_OF_RANGE);
         }
         for (input, language) in [
             ("now", Language::English),
@@ -1644,7 +1691,7 @@ mod zone_pinned {
             ("heute", Language::German),
             ("morgen um 15:00", Language::German),
         ] {
-            assert_overflow_saying(provider, input, language, ERR_PIN_OUT_OF_RANGE);
+            assert_fails_saying(provider, input, language, ERR_PIN_OUT_OF_RANGE);
         }
         for input in ["2024-01-15T10:00:00Z", "2024-01-15", "15/03/2024"] {
             let result = resolve(provider, input, Language::English);
@@ -1677,7 +1724,7 @@ mod zone_pinned {
         for (input, language) in [
             ("tomorrow", Language::English),
             ("next sunday", Language::English),
-            ("07/04/2024", Language::English),
+            ("7 april 2024", Language::English),
             ("morgen", Language::German),
         ] {
             let resolved = resolve(&provider, input, language);
@@ -1964,6 +2011,63 @@ mod zone_pinned {
         }
     }
 
+    /// Boundaries that a mutated comparison would get wrong, as in the jiff
+    /// backend (`german_boundaries_resolve_on_the_right_side` there).
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_boundaries_resolve_on_the_right_side() {
+        for ((month, day, utc_hour, utc_minute), input, expected) in [
+            // Friday night ends at 04:00 on Saturday (03:00 UTC).
+            (
+                (12, 5, 2, 59),
+                "Freitagnacht um 2",
+                civil(2026, 12, 5, 2, 0),
+            ),
+            (
+                (12, 5, 3, 0),
+                "Freitagnacht um 2",
+                civil(2026, 12, 12, 2, 0),
+            ),
+            ((12, 6, 2, 59), "morgen früh", civil(2026, 12, 6, 8, 0)),
+            ((12, 6, 3, 0), "morgen früh", civil(2026, 12, 7, 8, 0)),
+            // A time that is exactly now has not passed.
+            ((12, 6, 9, 30), "heute um 10:30", civil(2026, 12, 6, 10, 30)),
+            (
+                (12, 6, 9, 30),
+                "heute um halb elf",
+                civil(2026, 12, 6, 10, 30),
+            ),
+            // 02:30 is skipped on 2026-03-29. Its gap reading, 03:30, is now,
+            // but the wall time it names is behind, so it has passed.
+            ((3, 29, 1, 30), "um 2:30", civil(2026, 3, 30, 2, 30)),
+        ] {
+            let provider =
+                ChronoProvider::at(instant_at_utc(2026, month, day, utc_hour, utc_minute));
+            let resolved = resolve(&provider, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?}");
+        }
+        // 2100 is no leap year: eight years from 2096 to 2104.
+        let provider = ChronoProvider::at(instant_at_utc(2097, 3, 1, 9, 0));
+        assert_eq!(
+            resolve(&provider, "am 29. Februar", Language::German).naive_local(),
+            civil(2104, 2, 29, 0, 0)
+        );
+    }
+
+    /// The evening reading of `heute um halb zwölf` on the evening before the
+    /// 2026-04-05 fall-back (00:00 -03 to 23:00 -04) is the first 23:30.
+    #[test]
+    #[ignore = "requires TZ=America/Santiago; run via santiago_suite"]
+    fn santiago_heute_in_the_evening_before_a_fold_takes_the_first_pass() {
+        // 2026-04-04 20:00 -03:00
+        let provider = ChronoProvider::at(instant_at_utc(2026, 4, 4, 23, 0));
+        let resolved = resolve(&provider, "heute um halb zwölf", Language::German);
+        assert_eq!(
+            resolved.format("%Y-%m-%dT%H:%M%:z").to_string(),
+            "2026-04-04T23:30-03:00"
+        );
+    }
+
     // --- Atlantic/Azores: fall back 2026-10-25 01:00 +00:00 to 00:00 -01:00 ---
 
     /// The fold repeats 00:00-00:59; an explicit day's midnight stays at its
@@ -1976,11 +2080,56 @@ mod zone_pinned {
             ("heute um 0 Uhr", Language::German),
             ("gestern um Mitternacht", Language::German),
             ("Sonntag um 0 Uhr", Language::German),
-            ("today at midnight", Language::English),
+            ("yesterday at midnight", Language::English),
             ("today at 12 am", Language::English),
         ] {
             let resolved = resolve(&provider, input, language);
             assert_eq!(resolved, instant_at_utc(2026, 10, 25, 0, 0), "{input:?}");
+        }
+    }
+
+    /// One variant per condition, the same as the jiff backend's
+    /// (`each_condition_has_one_variant` there).
+    #[test]
+    #[ignore = "requires TZ=America/New_York; run via us_eastern_suite"]
+    fn us_eastern_each_condition_has_one_variant() {
+        let last = ChronoProvider::at(on_the_last_date());
+        let time = |hour| Time {
+            hour,
+            minute: 0,
+            second: 0,
+            meridiem: None,
+        };
+        let cases = [
+            (
+                parse("in 9223372036854775807 years", Language::English).unwrap(),
+                "ArithmeticOverflow",
+            ),
+            (parse("tomorrow", Language::English).unwrap(), "OutOfRange"),
+            // 23:00 on the last date is past the last UTC instant here.
+            (parse("23:00", Language::English).unwrap(), "OutOfRange"),
+            (
+                TimeExpression::Date(StandardDate {
+                    day: 31,
+                    month: 2,
+                    year: 2024,
+                }),
+                "InvalidDate",
+            ),
+            (TimeExpression::Time(time(25)), "InvalidTime"),
+            (TimeExpression::TwelveHourTime(time(13)), "InvalidTime"),
+            (TimeExpression::TwelveHourToday(time(0)), "InvalidTime"),
+        ];
+        for (expression, expected) in cases {
+            let error = last.parse_expression(expression).unwrap_err();
+            let actual = match error {
+                TempsError::ArithmeticOverflow { .. } => "ArithmeticOverflow",
+                TempsError::OutOfRange { .. } => "OutOfRange",
+                TempsError::InvalidDate { .. } => "InvalidDate",
+                TempsError::InvalidTime { .. } => "InvalidTime",
+                other => panic!("{expression:?}: {other:?}"),
+            };
+            assert_eq!(actual, expected, "{expression:?}");
         }
     }
 }

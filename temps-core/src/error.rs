@@ -5,10 +5,22 @@
 //!
 //! # Error Categories
 //!
-//! - **Parse Errors**: When input cannot be parsed as a valid time expression
-//! - **Date Calculation Errors**: When date arithmetic results in invalid dates
-//! - **Invalid Component Errors**: When date/time components are out of range
-//! - **Backend Errors**: When the underlying datetime library reports an error
+//! Both backends report the same condition with the same variant:
+//!
+//! - **The input is wrong**: [`TempsError::ParseError`] for text that is no
+//!   time expression; [`TempsError::InvalidDate`], [`TempsError::InvalidTime`],
+//!   [`TempsError::InvalidTimezoneOffset`] and [`TempsError::InvalidAmount`]
+//!   for an expression (usually built in code) whose components are wrong.
+//! - **The amount is too large**: [`TempsError::ArithmeticOverflow`], a
+//!   relative amount larger than the backend's whole range
+//!   (`in 9223372036854775807 years`), which fails from any instant.
+//! - **The result is out of range**: [`TempsError::OutOfRange`], a result
+//!   (an instant or a date) outside the range the backend can represent:
+//!   `tomorrow` on its last day, `in 1 day` near its end, a time of day past
+//!   it. chrono's range is about ±262,000 years, jiff's -9999 to 9999.
+//! - [`TempsError::UnsupportedOperation`] for an expression variant a backend
+//!   does not know, and [`TempsError::BackendError`] for a failure of the
+//!   backend that fits none of the above.
 //!
 //! # Examples
 //!
@@ -58,30 +70,30 @@ pub enum TempsError {
         position: Option<usize>,
     },
 
-    /// Error that occurs during date/time calculations.
-    ///
-    /// This error is returned when date arithmetic operations fail,
-    /// such as when adding months to January 31st would result in
-    /// February 31st (which doesn't exist).
-    ///
-    /// It displays as `Date calculation error: {message}`, followed by
-    /// `: {context}` when a context is present.
+    /// The result, an instant or a date, falls outside the range the backend
+    /// can represent: `tomorrow` on the backend's last day, `in 1 day` near
+    /// its end, a time of day past it.
     ///
     /// # Example
     ///
     /// ```
     /// use temps_core::TempsError;
     ///
-    /// let err = TempsError::date_calculation("Month overflow");
-    /// assert_eq!(err.to_string(), "Date calculation error: Month overflow");
+    /// let err = TempsError::out_of_range("tomorrow is outside the supported range");
+    /// assert_eq!(err.to_string(), "Out of range: tomorrow is outside the supported range");
     /// ```
-    #[error("Date calculation error: {message}{}", format_context(context.as_deref()))]
-    DateCalculationError {
-        /// The specific calculation error message
+    #[error("Out of range: {message}")]
+    OutOfRange {
+        /// What fell outside the range, and the backend's reason where it
+        /// gives one
         message: String,
-        /// Optional context about what caused the error, such as the
-        /// backend's own error message; rendered after `message`
-        context: Option<String>,
+    },
+
+    /// A relative amount that is negative; the direction says past or future.
+    #[error("Invalid amount: {amount}; a relative amount must be non-negative")]
+    InvalidAmount {
+        /// The amount given
+        amount: i64,
     },
 
     /// Error for invalid date components
@@ -113,14 +125,10 @@ pub enum TempsError {
         total_minutes: i16,
     },
 
-    /// Error for ambiguous local time (e.g., during DST transitions)
-    #[error("Ambiguous local time: {message}")]
-    AmbiguousTime {
-        /// Description of the ambiguity
-        message: String,
-    },
-
-    /// Error for arithmetic overflow in date calculations
+    /// A relative amount larger than the backend's whole range, so it cannot
+    /// be applied from any instant (`in 9223372036854775807 years`). An amount
+    /// that fits the range but whose result from `now` does not is
+    /// [`TempsError::OutOfRange`].
     #[error("Arithmetic overflow: {operation}")]
     ArithmeticOverflow {
         /// The operation that caused the overflow
@@ -134,7 +142,9 @@ pub enum TempsError {
         operation: String,
     },
 
-    /// Error from the underlying datetime backend (chrono, jiff, etc.)
+    /// A failure of the underlying datetime backend that fits no other
+    /// variant. The built-in backends report every failure they can classify
+    /// with the variant above that names it.
     #[error("Backend error: {message}")]
     BackendError {
         /// The error message from the backend
@@ -208,58 +218,18 @@ impl TempsError {
         }
     }
 
-    /// Creates a new date calculation error.
-    ///
-    /// Use this for errors that occur during date arithmetic operations.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use temps_core::TempsError;
-    ///
-    /// let err = TempsError::date_calculation(
-    ///     "Cannot subtract 13 months from January"
-    /// );
-    /// ```
+    /// Creates an out-of-range error naming what fell outside the range.
     #[must_use]
-    pub fn date_calculation(message: impl Into<String>) -> Self {
-        Self::DateCalculationError {
+    pub fn out_of_range(message: impl Into<String>) -> Self {
+        Self::OutOfRange {
             message: message.into(),
-            context: None,
         }
     }
 
-    /// Creates a new date calculation error with additional context.
-    ///
-    /// Use this when you want to include information about what caused
-    /// the calculation to fail (e.g., an error from the backend library).
-    /// The context is kept in the `context` field and is also part of the
-    /// error's `Display`, after the message. It is plain text, not a chained
-    /// [`std::error::Error::source`].
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use temps_core::TempsError;
-    ///
-    /// let err = TempsError::date_calculation_with_source(
-    ///     "Failed to add months",
-    ///     "chrono error: date out of range"
-    /// );
-    /// assert_eq!(
-    ///     err.to_string(),
-    ///     "Date calculation error: Failed to add months: chrono error: date out of range"
-    /// );
-    /// ```
+    /// Creates an invalid amount error
     #[must_use]
-    pub fn date_calculation_with_source(
-        message: impl Into<String>,
-        context: impl Into<String>,
-    ) -> Self {
-        Self::DateCalculationError {
-            message: message.into(),
-            context: Some(context.into()),
-        }
+    pub fn invalid_amount(amount: i64) -> Self {
+        Self::InvalidAmount { amount }
     }
 
     /// Creates an invalid date error
@@ -282,14 +252,6 @@ impl TempsError {
     #[must_use]
     pub fn invalid_timezone_offset(total_minutes: i16) -> Self {
         Self::InvalidTimezoneOffset { total_minutes }
-    }
-
-    /// Creates an ambiguous time error
-    #[must_use]
-    pub fn ambiguous_time(message: impl Into<String>) -> Self {
-        Self::AmbiguousTime {
-            message: message.into(),
-        }
     }
 
     /// Creates an arithmetic overflow error
@@ -338,6 +300,8 @@ pub type Result<T> = std::result::Result<T, TempsError>;
 /// Convert a collection of chumsky parser errors into a [`TempsError`]
 /// and an ariadne-rendered diagnostic string.
 ///
+/// Internal: shared with the language parsers and their tests; not covered by semver.
+///
 /// The first error's span is used for the position field. The full
 /// rendered report (with source context) is folded into the error's
 /// message so callers that simply display the error still get a useful,
@@ -362,6 +326,7 @@ pub type Result<T> = std::result::Result<T, TempsError>;
 /// message at position 0 instead of a report with nothing to underline. The
 /// built-in language parsers give their own, localized message that names
 /// example inputs of their language.
+#[doc(hidden)]
 #[must_use]
 pub fn rich_errors_to_temps_error(
     input: &str,
@@ -408,7 +373,10 @@ pub(crate) fn rich_errors_to_temps_error_with_empty_hint(
 
     let source = ariadne::Source::from(shown.as_str());
     let mut rendered = String::new();
-    for err in &errors {
+    // A report costs a scan of the input and a few hundred bytes, so only the
+    // first few are rendered: the message stays small however many errors a
+    // grammar gives.
+    for err in errors.iter().take(MAX_RENDERED_ERRORS) {
         let span = err.span();
         let start = byte_to_char(span.start);
         let end = byte_to_char(span.end).max(start + 1).min(char_len.max(1));
@@ -439,6 +407,9 @@ pub(crate) fn rich_errors_to_temps_error_with_empty_hint(
 
     TempsError::parse_error_with_position(message, input, position)
 }
+
+/// Most errors rendered into one message; the rest are dropped.
+const MAX_RENDERED_ERRORS: usize = 3;
 
 /// The name a rendered report gives its source, as in `input:1:6`.
 const SOURCE_ID: &str = "input";
@@ -696,7 +667,7 @@ impl Excerpt {
 /// terminators are kept: ariadne lays lines out by them.
 fn visible(c: char) -> char {
     let unsafe_control = c.is_control() && c != '\t' && !LINE_TERMINATORS.contains(&c);
-    let bidi = matches!(
+    let hidden_or_bidi = matches!(
         c,
         '\u{202A}'..='\u{202E}'
             | '\u{2066}'..='\u{2069}'
@@ -717,7 +688,7 @@ fn visible(c: char) -> char {
             | '\u{1D173}'..='\u{1D17A}'
             | '\u{E0000}'..='\u{E0FFF}'
     );
-    if unsafe_control || bidi {
+    if unsafe_control || hidden_or_bidi {
         '\u{FFFD}'
     } else {
         c
@@ -782,14 +753,6 @@ fn format_rich(err: &chumsky::error::Rich<'_, crate::lexer::Token<'_>>) -> (Stri
     }
 }
 
-/// Render the optional context of [`TempsError::DateCalculationError`] for its
-/// `Display`: `": {context}"`, or nothing.
-fn format_context(context: Option<&str>) -> String {
-    context
-        .map(|context| format!(": {context}"))
-        .unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -811,14 +774,17 @@ mod tests {
 
     #[test]
     fn test_error_creation_helpers() {
-        let err = TempsError::date_calculation("month out of range");
-        match err {
-            TempsError::DateCalculationError { message, context } => {
-                assert_eq!(message, "month out of range");
-                assert!(context.is_none());
+        let err = TempsError::out_of_range("tomorrow");
+        assert_eq!(
+            err,
+            TempsError::OutOfRange {
+                message: "tomorrow".to_owned()
             }
-            _ => panic!("Wrong error type"),
-        }
+        );
+        assert_eq!(
+            TempsError::invalid_amount(-3).to_string(),
+            "Invalid amount: -3; a relative amount must be non-negative"
+        );
 
         let err = TempsError::backend_error("conversion failed", "chrono");
         match err {
@@ -828,23 +794,6 @@ mod tests {
             }
             _ => panic!("Wrong error type"),
         }
-    }
-
-    /// A context is the cause a backend reported, so it belongs in the text a
-    /// caller logs, not only in `Debug`.
-    #[test]
-    fn date_calculation_display_carries_the_context() {
-        let err = TempsError::date_calculation_with_source(
-            "Failed to add months",
-            "chrono error: date out of range",
-        );
-        assert_eq!(
-            err.to_string(),
-            "Date calculation error: Failed to add months: chrono error: date out of range"
-        );
-
-        let err = TempsError::date_calculation("Month overflow");
-        assert_eq!(err.to_string(), "Date calculation error: Month overflow");
     }
 
     /// The public `errors::format_*` helpers are the text of the matching

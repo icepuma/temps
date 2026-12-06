@@ -1,5 +1,7 @@
 //! Tokenizer for natural-language time expressions.
 //!
+//! Internal: shared with the language parsers and their tests; not covered by semver.
+//!
 //! The parsers used to run directly over `&str`, fusing lexing and parsing into
 //! a single character-level pass — a "larser". That design makes keyword
 //! matching prefix-based: `"day"` matches inside `"days"`, `"m"` inside

@@ -732,11 +732,35 @@ fn test_date_format_parsing() {
             },
         ),
         (
-            "01-12-2023",
+            "13-12-2023",
             StandardDate {
-                day: 1,
+                day: 13,
                 month: 12,
                 year: 2023,
+            },
+        ),
+        (
+            "12/13/2023",
+            StandardDate {
+                day: 13,
+                month: 12,
+                year: 2023,
+            },
+        ),
+        (
+            "15.03.24",
+            StandardDate {
+                day: 15,
+                month: 3,
+                year: 2024,
+            },
+        ),
+        (
+            "2024/03/15",
+            StandardDate {
+                day: 15,
+                month: 3,
+                year: 2024,
             },
         ),
         (
@@ -1321,7 +1345,7 @@ fn test_fractional_times_english() {
     let test_cases = vec![
         (
             "half past 3",
-            TimeExpression::Time(Time {
+            TimeExpression::TwelveHourTime(Time {
                 hour: 3,
                 minute: 30,
                 second: 0,
@@ -1339,7 +1363,7 @@ fn test_fractional_times_english() {
         ),
         (
             "quarter past 6",
-            TimeExpression::Time(Time {
+            TimeExpression::TwelveHourTime(Time {
                 hour: 6,
                 minute: 15,
                 second: 0,
@@ -1348,7 +1372,7 @@ fn test_fractional_times_english() {
         ),
         (
             "quarter to 3",
-            TimeExpression::Time(Time {
+            TimeExpression::TwelveHourTime(Time {
                 hour: 2,
                 minute: 45,
                 second: 0,
@@ -1743,5 +1767,295 @@ fn test_week_fortnight_english() {
         assert!(result.is_ok(), "Failed to parse: {input}");
         let parsed = result.unwrap();
         assert_eq!(parsed, expected, "Mismatch for input: {input}");
+    }
+}
+
+// ── English forms: clock readings, parts of the day, weeks, dates ──
+
+fn en(input: &str) -> TimeExpression {
+    parse(input, Language::English).unwrap_or_else(|e| panic!("{input:?} failed: {e}"))
+}
+
+fn clock(hour: u8, minute: u8) -> Time {
+    Time {
+        hour,
+        minute,
+        second: 0,
+        meridiem: None,
+    }
+}
+
+fn with_meridiem(hour: u8, meridiem: Meridiem) -> Time {
+    Time {
+        meridiem: Some(meridiem),
+        ..clock(hour, 0)
+    }
+}
+
+fn on(day: DayReference, time: Time) -> TimeExpression {
+    TimeExpression::DayTime(DayTime { day, time })
+}
+
+fn weekday(day: Weekday, modifier: Option<WeekdayModifier>) -> DayReference {
+    DayReference::Weekday { day, modifier }
+}
+
+fn relative(amount: i64, unit: TimeUnit, direction: Direction) -> RelativeTime {
+    RelativeTime {
+        amount,
+        unit,
+        direction,
+    }
+}
+
+#[test]
+fn english_clock_readings_depend_on_the_day() {
+    use DayReference::{DayAfterTomorrow, Today, Tomorrow};
+    use TimeExpression::{Time as At, TwelveHourTime, TwelveHourToday};
+    let monday = weekday(Weekday::Monday, None);
+    for (input, expected) in [
+        // Midnight with a day is the one that ends it.
+        ("midnight", At(clock(0, 0))),
+        ("today at midnight", on(Tomorrow, clock(0, 0))),
+        ("tonight at midnight", on(Tomorrow, clock(0, 0))),
+        ("tomorrow at midnight", on(DayAfterTomorrow, clock(0, 0))),
+        ("yesterday at midnight", on(Today, clock(0, 0))),
+        // Fractions of the hour: 12-hour alone, as `today` reads it after
+        // `today`, in the daytime after another day.
+        ("half past 3", TwelveHourTime(clock(3, 30))),
+        ("quarter past four", TwelveHourTime(clock(4, 15))),
+        ("quarter to one", TwelveHourTime(clock(12, 45))),
+        ("today at half past 3", TwelveHourToday(clock(3, 30))),
+        ("tomorrow at half past 3", on(Tomorrow, clock(15, 30))),
+        ("tomorrow at quarter to 9", on(Tomorrow, clock(8, 45))),
+        ("half past 3 pm", At(clock(15, 30))),
+        ("quarter to 1 am", At(clock(0, 45))),
+        // An hour alone after `at`.
+        ("today at 9", TwelveHourToday(clock(9, 0))),
+        ("tomorrow at 9", on(Tomorrow, clock(9, 0))),
+        ("tomorrow at 12", on(Tomorrow, clock(12, 0))),
+        ("monday at 5", on(monday, clock(17, 0))),
+        (
+            "tomorrow at nine pm",
+            on(Tomorrow, with_meridiem(9, Meridiem::PM)),
+        ),
+        // Without `at`, am/pm or a colon.
+        ("tomorrow 3pm", on(Tomorrow, with_meridiem(3, Meridiem::PM))),
+        (
+            "next friday 5pm",
+            on(
+                weekday(Weekday::Friday, Some(WeekdayModifier::Next)),
+                with_meridiem(5, Meridiem::PM),
+            ),
+        ),
+        ("monday 9am", on(monday, with_meridiem(9, Meridiem::AM))),
+        ("tomorrow 14:30", on(Tomorrow, clock(14, 30))),
+        // Every spelling of am.
+        ("3 a.m", At(with_meridiem(3, Meridiem::AM))),
+        ("3 a.m.", At(with_meridiem(3, Meridiem::AM))),
+        ("3am", At(with_meridiem(3, Meridiem::AM))),
+        ("3 A.M.", At(with_meridiem(3, Meridiem::AM))),
+    ] {
+        assert_eq!(en(input), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn english_parts_of_the_day_read_the_hour() {
+    use DayReference::{DayAfterTomorrow, Today, Tomorrow};
+    let friday = weekday(Weekday::Friday, None);
+    let after_friday_night = weekday(Weekday::Saturday, Some(WeekdayModifier::AfterNight));
+    for (input, expected) in [
+        ("tonight", on(Today, clock(20, 0))),
+        ("this evening", on(Today, clock(18, 0))),
+        ("tonight at 9", on(Today, clock(21, 0))),
+        ("tonight at 5", on(Today, clock(17, 0))),
+        ("tonight at 2", TimeExpression::Time(clock(2, 0))),
+        ("tonight at 12", on(Tomorrow, clock(0, 0))),
+        ("this evening at 8", on(Today, clock(20, 0))),
+        ("this afternoon at 3", on(Today, clock(15, 0))),
+        ("this morning at 9", on(Today, clock(9, 0))),
+        ("tomorrow evening at 8", on(Tomorrow, clock(20, 0))),
+        ("friday morning at 9", on(friday, clock(9, 0))),
+        ("friday night at 1", on(after_friday_night, clock(1, 0))),
+        (
+            "friday night at midnight",
+            on(after_friday_night, clock(0, 0)),
+        ),
+        ("tomorrow night at 12", on(DayAfterTomorrow, clock(0, 0))),
+    ] {
+        assert_eq!(en(input), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn english_noon_and_midnight_take_a_day_on_either_side() {
+    use DayReference::{DayAfterTomorrow, Today, Tomorrow};
+    let friday = weekday(Weekday::Friday, None);
+    for (input, expected) in [
+        ("noon tomorrow", on(Tomorrow, clock(12, 0))),
+        ("tomorrow noon", on(Tomorrow, clock(12, 0))),
+        ("tomorrow at noon", on(Tomorrow, clock(12, 0))),
+        ("noon today", on(Today, clock(12, 0))),
+        ("midnight tomorrow", on(DayAfterTomorrow, clock(0, 0))),
+        ("tomorrow midnight", on(DayAfterTomorrow, clock(0, 0))),
+        ("noon friday", on(friday, clock(12, 0))),
+        ("friday at noon", on(friday, clock(12, 0))),
+    ] {
+        assert_eq!(en(input), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn english_week_forms_name_a_weekday_of_that_week() {
+    use WeekdayModifier::{LastWeek, NextWeek, This};
+    let friday = |modifier| TimeExpression::Day(weekday(Weekday::Friday, Some(modifier)));
+    for (input, expected) in [
+        ("next week friday", friday(NextWeek)),
+        ("friday next week", friday(NextWeek)),
+        ("next week on friday", friday(NextWeek)),
+        ("friday of next week", friday(NextWeek)),
+        ("last week friday", friday(LastWeek)),
+        ("friday last week", friday(LastWeek)),
+        ("this week friday", friday(This)),
+        ("friday this week", friday(This)),
+        (
+            "last weekend",
+            TimeExpression::Day(weekday(Weekday::Saturday, Some(LastWeek))),
+        ),
+        ("fri", TimeExpression::Day(weekday(Weekday::Friday, None))),
+        (
+            "Tues.",
+            TimeExpression::Day(weekday(Weekday::Tuesday, None)),
+        ),
+        (
+            "thurs",
+            TimeExpression::Day(weekday(Weekday::Thursday, None)),
+        ),
+    ] {
+        assert_eq!(en(input), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn english_dates_take_month_names_ordinals_and_numbers() {
+    let date = |day, month, year| TimeExpression::Date(StandardDate { day, month, year });
+    let yearless = |day, month, time| TimeExpression::YearlessDate { day, month, time };
+    let absolute = |hour, minute| {
+        TimeExpression::Absolute(AbsoluteTime {
+            year: 2024,
+            month: 3,
+            day: 15,
+            hour: Some(hour),
+            minute: Some(minute),
+            second: Some(0),
+            nanosecond: None,
+            timezone: None,
+        })
+    };
+    for (input, expected) in [
+        ("15 march 2024", date(15, 3, 2024)),
+        ("15th march 2024", date(15, 3, 2024)),
+        ("march 15 2024", date(15, 3, 2024)),
+        ("march 15th, 2024", date(15, 3, 2024)),
+        ("the 15th of march 2024", date(15, 3, 2024)),
+        ("friday, march 15 2024", date(15, 3, 2024)),
+        ("Fri, 15 Mar. 2024", date(15, 3, 2024)),
+        ("on march 15th", yearless(15, 3, None)),
+        ("sept 3", yearless(3, 9, None)),
+        ("the 1st of jan", yearless(1, 1, None)),
+        ("march 15 at 3pm", yearless(15, 3, Some(clock(15, 0)))),
+        ("15th march 2024 at 14:30", absolute(14, 30)),
+        ("march 15 2024 3pm", absolute(15, 0)),
+        ("15.03.2024", date(15, 3, 2024)),
+        ("2024/03/15", date(15, 3, 2024)),
+        ("13/04/2024", date(13, 4, 2024)),
+        ("04/13/2024", date(13, 4, 2024)),
+        ("4/4/2024", date(4, 4, 2024)),
+        ("15/03/24", date(15, 3, 2024)),
+        ("15/03/70", date(15, 3, 1970)),
+    ] {
+        assert_eq!(en(input), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn english_amounts_take_halves_decimals_words_and_abbreviations() {
+    use Direction::{Future, Past};
+    use TimeExpression::{Relative, RelativeSum};
+    use TimeUnit::{Day, Hour, Minute, Second, Week};
+    for (input, expected) in [
+        ("in half an hour", Relative(relative(30, Minute, Future))),
+        ("in a half hour", Relative(relative(30, Minute, Future))),
+        ("half an hour ago", Relative(relative(30, Minute, Past))),
+        (
+            "in an hour and a half",
+            Relative(relative(90, Minute, Future)),
+        ),
+        (
+            "in 2 hours and a half",
+            Relative(relative(150, Minute, Future)),
+        ),
+        ("in 1.5 hours", Relative(relative(90, Minute, Future))),
+        ("in 1.25 hours", Relative(relative(75, Minute, Future))),
+        (
+            "in 1.5 days",
+            RelativeSum([relative(1, Day, Future), relative(12, Hour, Future)]),
+        ),
+        (
+            "in twenty-five minutes",
+            Relative(relative(25, Minute, Future)),
+        ),
+        ("in nineteen days", Relative(relative(19, Day, Future))),
+        ("5 days from now", Relative(relative(5, Day, Future))),
+        ("2 weeks from today", Relative(relative(2, Week, Future))),
+        ("a week from now", Relative(relative(1, Week, Future))),
+        ("in 5min", Relative(relative(5, Minute, Future))),
+        ("5mins ago", Relative(relative(5, Minute, Past))),
+        ("in 2h", Relative(relative(2, Hour, Future))),
+        ("in 2hr", Relative(relative(2, Hour, Future))),
+        ("in 2hrs", Relative(relative(2, Hour, Future))),
+        ("in 30s", Relative(relative(30, Second, Future))),
+        ("in 30sec", Relative(relative(30, Second, Future))),
+        ("in 5 mins", Relative(relative(5, Minute, Future))),
+    ] {
+        assert_eq!(en(input), expected, "{input:?}");
+    }
+}
+
+/// What English rejects, and what it says instead of guessing.
+#[test]
+fn english_ambiguous_or_malformed_forms_are_rejected_with_a_hint() {
+    for (input, hint) in [
+        ("in 5m", "write `min` or `months`"),
+        ("in 5 m", "write `min` or `months`"),
+        ("5 m ago", "write `min` or `months`"),
+        ("in 5minutes", "takes a space after the number"),
+        ("03/04/2024", "could be either day first or month first"),
+        ("1/2/03", "could be either day first or month first"),
+        ("2th march", "write `2nd`"),
+        ("1nd march", "write `1st`"),
+        ("thursday, march 15 2024", "that date is a friday"),
+        ("next week", "name a weekday after the week"),
+        ("last week", "or write `in a week`"),
+        ("this morning at 3", "is not in the morning"),
+        ("this evening at 3", "is not in the evening"),
+        ("tonight at 14:00", "is not in the night"),
+        ("friday at midnight", "could start or end the day"),
+        ("march 15 at midnight", "could start or end it"),
+        ("tomorrow at 13", "write `13:00`"),
+        ("half past 15", "the hour here is 1-12; write `15:30`"),
+        ("half past 25", "hour must be 0-23"),
+        ("in 1.5 hours and a half", "not both"),
+        ("in 0.1 seconds", "not a whole number of seconds"),
+        ("31 april 2024", "invalid calendar date"),
+    ] {
+        let message = parse(input, Language::English)
+            .expect_err(input)
+            .to_string();
+        assert!(
+            message.contains(hint),
+            "{input:?} should say {hint:?}:\n{message}"
+        );
     }
 }

@@ -102,12 +102,12 @@ which commits first and strands the remaining tokens against `end()`.
 
 ### Whitespace
 
-`Token::Space` is a real token, not something skipped implicitly: `5 minutes` parses and
-`5minutes` does not. Use `space()` where a gap is required, `opt_space()` where it is optional,
+`Token::Space` is a real token, not something skipped implicitly: `in 5 minutes` parses and
+`in 5minutes` does not. Use `space()` where a gap is required, `opt_space()` where it is optional,
 and remember that a space inside a `phrase_ci` pattern requires one in the input. The one deliberate
-exception is German `amount_and_unit`, where digits may touch an abbreviated unit (`in 5min`,
-`vor 2h`, `in 1,5h`) as German writes them; full nouns still need the space (`in 5Minuten` is
-rejected with a hint), and English is unchanged.
+exception is an amount whose unit is an abbreviation, which may touch its digits in both languages
+(German `in 5min`, `vor 2h`, `in 1,5h`; English `in 5min`, `2hrs ago`, `in 30s`); a unit written
+out still needs the space (`in 5Minuten`, `in 5minutes` are rejected with a hint).
 
 ## Testing Guidelines
 
@@ -162,7 +162,7 @@ Available Just commands:
 
 - This is a library project - avoid creating unnecessary binaries or examples
 - All crates share workspace-level package metadata (`temps-readme-check` keeps its own
-  `version = "0.0.0"`); the two examples live in `examples/` and are wired up as `[[example]]`
+  `version = "0.0.0"`); the two examples live in `temps/examples/` and are wired up as `[[example]]`
   targets of the `temps` crate
 - Always verify changes work by running `just check`
 - Never commit code without running `just check` first
