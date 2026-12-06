@@ -194,7 +194,9 @@ impl JiffProvider {
 
 fn jiff_date_components(year: u16, month: u8, day: u8) -> Result<(i16, i8, i8)> {
     Ok((
-        i16::try_from(year).map_err(|_| TempsError::invalid_date(year, month, day))?,
+        // A real date in a year past `i16` (`1.1.40000`) is out of jiff's
+        // range like `1.1.10000`, not invalid.
+        i16::try_from(year).map_err(|_| date_error(year, month, day, "the year is too large"))?,
         i8::try_from(month).map_err(|_| TempsError::invalid_date(year, month, day))?,
         i8::try_from(day).map_err(|_| TempsError::invalid_date(year, month, day))?,
     ))
