@@ -664,8 +664,14 @@ impl TimeParser for ChronoProvider {
                 // Only the requested wall time is resolved to an instant. Going
                 // through the day's midnight first would fail on a day whose
                 // midnight is out of range even though the time itself is not.
-                let date = day_reference_date(self.local_now()?.naive_local(), day_time.day)?;
-                resolve_local(date.and_time(wall_time(&day_time.time)?))
+                let now = self.local_now()?;
+                let date = day_reference_date(now.naive_local(), day_time.day)?;
+                let resolved = resolve_local(date.and_time(wall_time(&day_time.time)?))?;
+                // Today, past the first pass through a repeated hour: the
+                // second pass, if that is still ahead.
+                Ok(later_in_fold(resolved)
+                    .filter(|later| date == now.date_naive() && resolved < now && *later >= now)
+                    .unwrap_or(resolved))
             }
             TimeExpression::LaterToday => {
                 let now = self.local_now()?;

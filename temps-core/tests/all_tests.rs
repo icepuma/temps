@@ -1226,49 +1226,49 @@ fn test_weekday_parsing_german() {
         ),
         // Abbreviations
         (
-            "mo",
+            "Mo",
             TimeExpression::Day(DayReference::Weekday {
                 day: Weekday::Monday,
                 modifier: None,
             }),
         ),
         (
-            "di",
+            "Di",
             TimeExpression::Day(DayReference::Weekday {
                 day: Weekday::Tuesday,
                 modifier: None,
             }),
         ),
         (
-            "mi",
+            "Mi",
             TimeExpression::Day(DayReference::Weekday {
                 day: Weekday::Wednesday,
                 modifier: None,
             }),
         ),
         (
-            "do",
+            "Do",
             TimeExpression::Day(DayReference::Weekday {
                 day: Weekday::Thursday,
                 modifier: None,
             }),
         ),
         (
-            "fr",
+            "Fr",
             TimeExpression::Day(DayReference::Weekday {
                 day: Weekday::Friday,
                 modifier: None,
             }),
         ),
         (
-            "sa",
+            "Sa",
             TimeExpression::Day(DayReference::Weekday {
                 day: Weekday::Saturday,
                 modifier: None,
             }),
         ),
         (
-            "so",
+            "So",
             TimeExpression::Day(DayReference::Weekday {
                 day: Weekday::Sunday,
                 modifier: None,

@@ -1872,4 +1872,52 @@ mod zone_pinned {
             Err(TempsError::ArithmeticOverflow { .. })
         ));
     }
+
+    /// German round 8, as in the jiff backend: a time on today takes the
+    /// second pass of a fold, `übermorgen` before dawn counts from the night,
+    /// the new week forms, and sums that merge into one unit.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_round_eight_resolves_like_jiff() {
+        // 02:45 CEST on 2026-10-25 (00:45 UTC); the second 02:30 is 01:30 UTC.
+        let fold = ChronoProvider::at(instant_at_utc(2026, 10, 25, 0, 45));
+        for input in ["heute um 2:30", "heute um halb drei", "um 2:30"] {
+            let resolved = resolve(&fold, input, Language::German);
+            assert_eq!(resolved, instant_at_utc(2026, 10, 25, 1, 30), "{input:?}");
+        }
+        // Not passed yet: the first pass, 02:50 CEST.
+        let resolved = resolve(&fold, "heute um 2:50", Language::German);
+        assert_eq!(resolved, instant_at_utc(2026, 10, 25, 0, 50));
+
+        // Sunday 2026-12-06, 01:30 CET (00:30 UTC).
+        let night = ChronoProvider::at(instant_at_utc(2026, 12, 6, 0, 30));
+        for (input, expected) in [
+            ("übermorgen früh", civil(2026, 12, 7, 8, 0)),
+            ("übermorgen Nacht um 1 Uhr", civil(2026, 12, 8, 1, 0)),
+            ("übermorgen um 2 Uhr", civil(2026, 12, 8, 2, 0)),
+            ("morgen in 2 Tagen um 8 Uhr", civil(2026, 12, 8, 8, 0)),
+        ] {
+            let resolved = resolve(&night, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?} at 01:30");
+        }
+
+        // Wednesday 2026-12-09, 10:00 CET.
+        let wednesday = ChronoProvider::at(instant_at_utc(2026, 12, 9, 9, 0));
+        for (input, expected) in [
+            ("Montag dieser Woche", civil(2026, 12, 7, 0, 0)),
+            ("vorletzten Freitag", civil(2026, 11, 27, 0, 0)),
+            ("Freitag in 2 Wochen", civil(2026, 12, 25, 0, 0)),
+            ("nächste Woche Freitagnacht um 2", civil(2026, 12, 19, 2, 0)),
+            ("in 2,5 Tagen und 30 Minuten", civil(2026, 12, 11, 22, 30)),
+        ] {
+            let resolved = resolve(&wednesday, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?}");
+        }
+        // A year and months clamp once, like the single-unit form.
+        let leap_day = ChronoProvider::at(instant_at_utc(2028, 2, 29, 9, 0));
+        assert_eq!(
+            resolve(&leap_day, "in einem Jahr und 6 Monaten", Language::German),
+            resolve(&leap_day, "in 18 Monaten", Language::German)
+        );
+    }
 }
