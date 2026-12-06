@@ -1224,7 +1224,7 @@ de	in 1 day	ERR
 en	in 1 day	Relative(RelativeTime { amount: 1, unit: Day, direction: Future })
 de	in 1 days	ERR
 en	in 1 days	Relative(RelativeTime { amount: 1, unit: Day, direction: Future })
-de	in 1 h	ERR
+de	in 1 h	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 en	in 1 h	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
 de	in 1 hour	ERR
 en	in 1 hour	Relative(RelativeTime { amount: 1, unit: Hour, direction: Future })
@@ -1292,7 +1292,7 @@ de	in 2 day	ERR
 en	in 2 day	Relative(RelativeTime { amount: 2, unit: Day, direction: Future })
 de	in 2 days	ERR
 en	in 2 days	Relative(RelativeTime { amount: 2, unit: Day, direction: Future })
-de	in 2 h	ERR
+de	in 2 h	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 en	in 2 h	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
 de	in 2 hour	ERR
 en	in 2 hour	Relative(RelativeTime { amount: 2, unit: Hour, direction: Future })
@@ -1382,7 +1382,7 @@ de	in 5 day	ERR
 en	in 5 day	Relative(RelativeTime { amount: 5, unit: Day, direction: Future })
 de	in 5 days	ERR
 en	in 5 days	Relative(RelativeTime { amount: 5, unit: Day, direction: Future })
-de	in 5 h	ERR
+de	in 5 h	Relative(RelativeTime { amount: 5, unit: Hour, direction: Future })
 en	in 5 h	Relative(RelativeTime { amount: 5, unit: Hour, direction: Future })
 de	in 5 hour	ERR
 en	in 5 hour	Relative(RelativeTime { amount: 5, unit: Hour, direction: Future })
