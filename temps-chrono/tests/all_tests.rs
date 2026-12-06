@@ -1769,4 +1769,64 @@ mod zone_pinned {
             assert_eq!(resolved, instant_at_utc(2026, 10, 25, 1, 30), "{input:?}");
         }
     }
+
+    /// German round 6, as in the jiff backend: a skipped wall time counts as
+    /// passed by its wall time, `morgen` before dawn is the coming morning,
+    /// `heute in einer Woche`, `übernächsten` and dates without a year.
+    #[test]
+    #[ignore = "requires TZ=Europe/Berlin; run via berlin_suite"]
+    fn berlin_german_round_six_resolves_like_jiff() {
+        // 2026-03-29 springs forward at 02:00 CET. 03:10 CEST is 01:10 UTC.
+        let after_gap = ChronoProvider::at(instant_at_utc(2026, 3, 29, 1, 10));
+        for (input, expected) in [
+            ("halb drei", civil(2026, 3, 29, 14, 30)),
+            ("um 2:30", civil(2026, 3, 30, 2, 30)),
+            ("heute um halb drei", civil(2026, 3, 29, 14, 30)),
+        ] {
+            let resolved = resolve(&after_gap, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?} at 03:10");
+        }
+        // 01:50 CET (00:50 UTC): the skipped 02:30 is ahead, shifted to 03:30.
+        let before_gap = ChronoProvider::at(instant_at_utc(2026, 3, 29, 0, 50));
+        assert_eq!(
+            resolve(&before_gap, "um 2:30", Language::German).naive_local(),
+            civil(2026, 3, 29, 3, 30)
+        );
+
+        // Sunday 2026-12-06, 01:30 CET (00:30 UTC).
+        let night = ChronoProvider::at(instant_at_utc(2026, 12, 6, 0, 30));
+        for (input, expected) in [
+            ("morgen früh", civil(2026, 12, 6, 8, 0)),
+            ("morgen um 7 Uhr", civil(2026, 12, 6, 7, 0)),
+            ("morgen", civil(2026, 12, 7, 0, 0)),
+            ("morgen um 2 Uhr", civil(2026, 12, 7, 2, 0)),
+        ] {
+            let resolved = resolve(&night, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?} at 01:30");
+        }
+
+        // Sunday 2026-12-06, 10:00 CET.
+        let sunday = ChronoProvider::at(instant_at_utc(2026, 12, 6, 9, 0));
+        for (input, expected) in [
+            ("morgen früh", civil(2026, 12, 7, 8, 0)),
+            ("übernächsten Montag", civil(2026, 12, 14, 0, 0)),
+            ("Freitag nächste Woche", civil(2026, 12, 11, 0, 0)),
+            ("heute in einer Woche", civil(2026, 12, 13, 0, 0)),
+            (
+                "morgen in einer Woche um 15 Uhr",
+                civil(2026, 12, 14, 15, 0),
+            ),
+            ("am 1. März", civil(2027, 3, 1, 0, 0)),
+            ("am 6. Dezember", civil(2026, 12, 6, 0, 0)),
+            ("6.12. um 11 Uhr", civil(2026, 12, 6, 11, 0)),
+            ("6.12. um 9 Uhr", civil(2027, 12, 6, 9, 0)),
+            ("am 29. Februar", civil(2028, 2, 29, 0, 0)),
+        ] {
+            let resolved = resolve(&sunday, input, Language::German);
+            assert_eq!(resolved.naive_local(), expected, "{input:?}");
+        }
+        // Past chrono's range: an error, not a panic.
+        let expression = parse("heute in 2000000000 Tagen", Language::German).unwrap();
+        assert!(sunday.parse_expression(expression).is_err());
+    }
 }

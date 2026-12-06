@@ -1491,3 +1491,109 @@ fn heute_nacht_after_midnight_is_the_coming_night_time() {
         assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
     }
 }
+
+// ===== German round 6: dates, weekdays, `morgen` before dawn, DST gaps =====
+
+/// A wall time the spring-forward gap skips has passed once now's wall time
+/// is past it, even though its shifted instant is still ahead.
+#[test]
+fn a_time_in_a_skipped_hour_counts_as_passed_by_its_wall_time() {
+    // Europe/Berlin springs forward on 2026-03-29 from 02:00 CET to 03:00 CEST.
+    let resolve_at = |now: &str, input: &str| {
+        let now: jiff::ZonedDateTime = now.parse().unwrap();
+        resolve(&JiffProvider::at(now), input, Language::German)
+            .strftime("%Y-%m-%dT%H:%M%:z")
+            .to_string()
+    };
+    let after = "2026-03-29T03:10+02:00[Europe/Berlin]";
+    for (input, expected) in [
+        ("halb drei", "2026-03-29T14:30+02:00"),
+        ("um 2:30", "2026-03-30T02:30+02:00"),
+        ("heute um halb drei", "2026-03-29T14:30+02:00"),
+    ] {
+        assert_eq!(resolve_at(after, input), expected, "{input:?} at 03:10");
+    }
+    // Before the gap the skipped 02:30 is still ahead: the shifted 03:30.
+    let before = "2026-03-29T01:50+01:00[Europe/Berlin]";
+    assert_eq!(resolve_at(before, "um 2:30"), "2026-03-29T03:30+02:00");
+}
+
+/// `morgen` with a time from 04:00, said before 04:00, is the coming morning.
+#[test]
+fn morgen_before_dawn_is_the_morning_after_the_night() {
+    let sunday = |hour, minute| (2026, 12, 6, hour, minute);
+    for (now, input, expected) in [
+        (sunday(1, 30), "morgen früh", "2026-12-06T08:00"),
+        (sunday(1, 30), "morgen um 7 Uhr", "2026-12-06T07:00"),
+        (sunday(1, 30), "morgen um halb acht", "2026-12-06T07:30"),
+        (sunday(1, 30), "morgen Abend", "2026-12-06T18:00"),
+        (sunday(3, 59), "morgen früh", "2026-12-06T08:00"),
+        // Bare `morgen` and a time before 04:00 stay the calendar tomorrow.
+        (sunday(1, 30), "morgen", "2026-12-07T00:00"),
+        (sunday(1, 30), "morgen um 2 Uhr", "2026-12-07T02:00"),
+        (sunday(4, 0), "morgen früh", "2026-12-07T08:00"),
+        (sunday(10, 0), "morgen um 8", "2026-12-07T08:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+}
+
+#[test]
+fn german_weekday_modifiers_and_days_from_today() {
+    // Sunday 2026-12-06, 10:00.
+    let sunday = (2026, 12, 6, 10, 0);
+    let monday = (2026, 12, 7, 10, 0);
+    for (now, input, expected) in [
+        (sunday, "übernächsten Montag", "2026-12-14T00:00"),
+        (monday, "übernächsten Montag", "2026-12-21T00:00"),
+        (monday, "am uebernaechsten Montag", "2026-12-21T00:00"),
+        (sunday, "vorigen Freitag", "2026-12-04T00:00"),
+        (sunday, "Freitag nächste Woche", "2026-12-11T00:00"),
+        (monday, "nächste Woche Freitag", "2026-12-18T00:00"),
+        (
+            monday,
+            "am Freitag nächster Woche um 8 Uhr",
+            "2026-12-18T08:00",
+        ),
+        (sunday, "heute in einer Woche", "2026-12-13T00:00"),
+        (sunday, "morgen in einer Woche", "2026-12-14T00:00"),
+        (sunday, "heute in 14 Tagen", "2026-12-20T00:00"),
+        (sunday, "heute in einer Woche um 15 Uhr", "2026-12-13T15:00"),
+        (sunday, "vorgestern in zwei Wochen", "2026-12-18T00:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?} at {now:?}");
+    }
+    // Past jiff's range: an error, not a panic.
+    let provider = JiffProvider::at(utc(2024, 1, 1, 0, 0));
+    let expression = parse("heute in 2000000000 Tagen", Language::German).unwrap();
+    assert!(matches!(
+        provider.parse_expression(expression),
+        Err(TempsError::DateCalculationError { .. })
+    ));
+}
+
+#[test]
+fn a_german_date_without_a_year_is_its_next_occurrence() {
+    // Sunday 2026-12-06, 10:00.
+    let now = (2026, 12, 6, 10, 0);
+    for (input, expected) in [
+        ("am 1. März", "2027-03-01T00:00"),
+        ("am 24.12.", "2026-12-24T00:00"),
+        ("am ersten Januar um halb acht", "2027-01-01T07:30"),
+        // Today counts, unless its time has passed.
+        ("am 6. Dezember", "2026-12-06T00:00"),
+        ("6.12. um 11 Uhr", "2026-12-06T11:00"),
+        ("6.12. um 9 Uhr", "2027-12-06T09:00"),
+        ("am 29. Februar", "2028-02-29T00:00"),
+        ("Freitag, 20 Uhr", "2026-12-11T20:00"),
+        ("1. Jan. 2027 14:30", "2027-01-01T14:30"),
+        ("05.03.27", "2027-03-05T00:00"),
+    ] {
+        assert_eq!(berlin(now, input), expected, "{input:?}");
+    }
+    // 2100 is no leap year: eight years from 2096 to 2104.
+    assert_eq!(
+        berlin((2097, 3, 1, 10, 0), "am 29. Februar"),
+        "2104-02-29T00:00"
+    );
+}
