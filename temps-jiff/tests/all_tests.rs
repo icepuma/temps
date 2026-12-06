@@ -2132,3 +2132,43 @@ fn german_boundaries_resolve_on_the_right_side() {
         assert_eq!(resolve_de_at(now, input), expected, "{input:?} at {now}");
     }
 }
+
+#[test]
+fn a_real_date_in_a_year_past_i16_is_out_of_range_not_invalid() {
+    let provider = JiffProvider::at(utc(2024, 3, 15, 10, 30));
+    let absolute = |year, month, day| {
+        TimeExpression::Absolute(AbsoluteTime {
+            year,
+            month,
+            day,
+            hour: None,
+            minute: None,
+            second: None,
+            nanosecond: None,
+            timezone: None,
+        })
+    };
+    let date = |year, month, day| TimeExpression::Date(StandardDate { day, month, year });
+
+    // Years 10000 and 40000 are both past jiff's range; i16 tops out between them.
+    for year in [10_000, 40_000, u16::MAX] {
+        for expr in [absolute(year, 1, 1), date(year, 1, 1)] {
+            assert!(
+                matches!(
+                    provider.parse_expression(expr),
+                    Err(TempsError::OutOfRange { .. })
+                ),
+                "{expr:?}"
+            );
+        }
+        for expr in [absolute(year, 2, 30), date(year, 2, 30)] {
+            assert!(
+                matches!(
+                    provider.parse_expression(expr),
+                    Err(TempsError::InvalidDate { .. })
+                ),
+                "{expr:?}"
+            );
+        }
+    }
+}
