@@ -10,7 +10,7 @@
 //!
 //! - **Natural language parsing**: Parse expressions like "in 2 hours", "yesterday", "next Friday"
 //! - **Multiple languages**: Currently supports English and German
-//! - **Backend flexibility**: Choose between chrono and jiff datetime libraries
+//! - **Backend flexibility**: Choose between the jiff, time and chrono datetime libraries
 //! - **Type-safe**: Strong typing for time units, directions, and expressions
 //! - **Comprehensive error handling**: Detailed error types for debugging
 //!
@@ -20,9 +20,11 @@
 //!
 //! ```toml
 //! [dependencies]
-//! temps = { version = "6", features = ["chrono"] }
-//! # or
 //! temps = { version = "6", features = ["jiff"] }
+//! # or
+//! temps = { version = "6", features = ["time"] }
+//! # or (chrono is unmaintained, see the `chrono` feature below)
+//! temps = { version = "6", features = ["chrono"] }
 //! ```
 //!
 //! ## Examples
@@ -49,6 +51,17 @@
 //!
 //! let dt = parse_to_zoned("next Monday at 9:00 am", Language::English).unwrap();
 //! println!("Next Monday at 9:00 am: {}", dt);
+//! # }
+//! ```
+//!
+//! ### Using with time
+//!
+//! ```rust
+//! # #[cfg(feature = "time")] {
+//! use temps::time::{parse_to_offset_datetime, Language};
+//!
+//! let dt = parse_to_offset_datetime("tomorrow at 3:30 pm", Language::English).unwrap();
+//! println!("Tomorrow at 3:30 pm: {}", dt);
 //! # }
 //! ```
 //!
@@ -88,10 +101,17 @@
 //!
 //! ## Feature Flags
 //!
-//! - `chrono`: Enable chrono datetime backend
-//! - `jiff`: Enable jiff datetime backend
+//! - `jiff`: Enable the jiff datetime backend. Full IANA time zone support.
+//! - `time`: Enable the [time](https://docs.rs/time) datetime backend. Results carry a
+//!   fixed UTC offset; there is no time zone database, so daylight-saving changes are
+//!   not applied (see the [`time`](mod@time) module).
+//! - `chrono`: Enable the chrono datetime backend. **chrono is unmaintained**: RustSec
+//!   advisory [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)
+//!   (November 2026) marks every release as unmaintained, so `cargo audit` and
+//!   `cargo deny` flag it. The backend stays for existing users; prefer `jiff` or `time`
+//!   in new code (see the [`chrono`](mod@chrono) module).
 //!
-//! Neither is enabled by default. Enable at least one: without a backend feature the crate
+//! None is enabled by default. Enable at least one: without a backend feature the crate
 //! still compiles, but it exports nothing.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
@@ -102,6 +122,20 @@
 /// into `chrono::DateTime<Local>` values.
 ///
 /// This module re-exports all necessary types for using temps with chrono.
+///
+/// # Maintenance status
+///
+/// chrono is unmaintained. RustSec advisory
+/// [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html), issued
+/// 2026-11-17, covers every chrono release: its maintainers no longer ship fixes or
+/// releases, security fixes included. Enabling this feature puts chrono in your
+/// dependency tree, where `cargo audit` and `cargo deny` report the advisory.
+///
+/// temps keeps this backend so existing users can upgrade temps without switching
+/// datetime libraries, and it is still tested like the others, but new code should
+/// enable `jiff` (full time zone support, the closest replacement for
+/// `DateTime<Local>`) or `time` (fixed UTC offsets only). Both accept the same
+/// expressions and report the same errors.
 #[cfg(feature = "chrono")]
 #[cfg_attr(docsrs, doc(cfg(feature = "chrono")))]
 pub mod chrono {
@@ -131,4 +165,29 @@ pub mod jiff {
     pub use temps_jiff::JiffProvider;
     /// Convenience function to parse directly to `ZonedDateTime`
     pub use temps_jiff::parse_to_zoned;
+}
+
+/// time backend support.
+///
+/// This module is available when the `time` feature is enabled.
+/// It provides types and functions for parsing time expressions into
+/// `time::OffsetDateTime` values.
+///
+/// The `time` crate has no time zone database, so results carry a fixed UTC
+/// offset: the pinned clock's, or the system's current local offset (UTC when
+/// it cannot be determined, which on Unix includes multi-threaded programs).
+/// Daylight-saving changes between now and the result are not applied. Use
+/// `jiff` when results must follow a zone's rules.
+///
+/// This module re-exports all necessary types for using temps with time.
+#[cfg(feature = "time")]
+#[cfg_attr(docsrs, doc(cfg(feature = "time")))]
+pub mod time {
+
+    /// Re-export all core types
+    pub use temps_core::*;
+    /// The time-based parser implementation
+    pub use temps_time::TimeProvider;
+    /// Convenience function to parse directly to `OffsetDateTime`
+    pub use temps_time::parse_to_offset_datetime;
 }

@@ -28,6 +28,7 @@ jobs:
       - run: cargo test --doc --locked --workspace --all-features
       - run: cargo run --locked -p temps --example chrono_example --features chrono
       - run: cargo run --locked -p temps --example jiff_example --features jiff
+      - run: cargo run --locked -p temps --example time_example --features time
       # `just doc` runs the same doc build locally. The package step is CI-only: it catches a
       # tarball whose library cannot build (verification builds only the library, so a
       # path-only dev-dependency still slips through).
@@ -39,6 +40,7 @@ jobs:
       # with none, as a dependent that enables only one of them builds it.
       - run: cargo check --locked -p temps --no-default-features --features chrono
       - run: cargo check --locked -p temps --no-default-features --features jiff
+      - run: cargo check --locked -p temps --no-default-features --features time
       - run: cargo check --locked -p temps --no-default-features
 
   msrv:
@@ -74,3 +76,4 @@ jobs:
       - run: cargo test --doc --locked --workspace --all-features
       - run: cargo run --locked -p temps --example chrono_example --features chrono
       - run: cargo run --locked -p temps --example jiff_example --features jiff
+      - run: cargo run --locked -p temps --example time_example --features time

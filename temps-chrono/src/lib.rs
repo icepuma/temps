@@ -6,6 +6,16 @@
 //! using the chrono datetime library. It enables parsing natural language time
 //! expressions into chrono's `DateTime<Local>` type.
 //!
+//! ## Maintenance status
+//!
+//! chrono is unmaintained: RustSec advisory
+//! [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html),
+//! issued 2026-11-17, covers every chrono release, and `cargo audit` and
+//! `cargo deny` report it for any tree that contains this crate. temps keeps
+//! this backend for existing users; new code should use `temps-jiff` (full
+//! time zone support) or `temps-time` (fixed UTC offsets), which accept the
+//! same expressions and report the same errors.
+//!
 //! ## Features
 //!
 //! - Full implementation of the temps `TimeParser` trait
